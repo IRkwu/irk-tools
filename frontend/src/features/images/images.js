@@ -1,0 +1,75 @@
+const IMAGE_EXTENSIONS = new Set(['.png', '.jpg', '.jpeg', '.webp']);
+
+export function formatBytes(bytes) {
+  if (!Number.isFinite(bytes) || bytes < 0) return 'Tamaño desconocido';
+  if (bytes < 1024) return `${bytes} B`;
+  const units = ['KiB', 'MiB', 'GiB'];
+  let value = bytes / 1024;
+  let unit = 0;
+  while (value >= 1024 && unit < units.length - 1) {
+    value /= 1024;
+    unit += 1;
+  }
+  return `${new Intl.NumberFormat('es-CL', { maximumFractionDigits: 1 }).format(value)} ${units[unit]}`;
+}
+
+export function validateImageFiles(files, existingCount = 0, existingBytes = 0) {
+  const accepted = [];
+  const errors = [];
+  for (const file of files) {
+    const dot = file.name.lastIndexOf('.');
+    const extension = dot >= 0 ? file.name.slice(dot).toLowerCase() : '';
+    if (!IMAGE_EXTENSIONS.has(extension)) {
+      errors.push(`${file.name}: usa un archivo PNG, JPG o WebP.`);
+    } else if (file.size > 25 * 1024 * 1024) {
+      errors.push(`${file.name}: supera el límite de 25 MB.`);
+    } else {
+      accepted.push(file);
+    }
+  }
+  if (existingCount + accepted.length > 50) {
+    errors.push('Puedes seleccionar hasta 50 imágenes.');
+    accepted.splice(Math.max(0, 50 - existingCount));
+  }
+  const totalBytes = accepted.reduce((sum, file) => sum + file.size, existingBytes);
+  if (totalBytes > 250 * 1024 * 1024) {
+    errors.push('El lote supera el límite de 250 MB.');
+    accepted.length = 0;
+  }
+  return { accepted, errors };
+}
+
+export function collectImageOptions(form) {
+  const format = form.elements.format.value;
+  const sizeMode = form.elements.size_mode.value;
+  const quality = Number(form.elements.quality.value);
+  const scale = Number(form.elements.scale.value);
+  const options = {
+    format,
+    quality,
+    size_mode: sizeMode,
+    scale
+  };
+  if (!Number.isInteger(options.quality) || options.quality < 10 || options.quality > 100) {
+    throw new Error('La calidad debe ser un entero entre 10 % y 100 %.');
+  }
+  if (sizeMode === 'scale' && (!Number.isInteger(options.scale) || options.scale < 10 || options.scale > 200)) {
+    throw new Error('La escala debe ser un entero entre 10 % y 200 %.');
+  }
+  return options;
+}
+
+export function updateImageOptionVisibility(form) {
+  const format = form.elements.format.value;
+  const sizeMode = form.elements.size_mode.value;
+  const quality = form.elements.quality;
+  const scale = form.elements.scale;
+  const qualityOutput = form.querySelector('#image-quality-output');
+  const scaleOutput = form.querySelector('#image-scale-output');
+  qualityOutput.value = `${quality.value} %`;
+  scaleOutput.value = `${scale.value} %`;
+  quality.setAttribute('aria-valuetext', `${quality.value} %`);
+  scale.setAttribute('aria-valuetext', `${scale.value} %`);
+  form.querySelector('#quality-group').hidden = format === 'png';
+  form.querySelector('#scale-fields').hidden = sizeMode !== 'scale';
+}

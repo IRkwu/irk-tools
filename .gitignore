@@ -1,0 +1,10 @@
+_runtime/
+__pycache__/
+.pytest_cache/
+.venv/
+output/
+*.pyc
+*.cmd
+tests/
+.env
+datos/

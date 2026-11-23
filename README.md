@@ -1,0 +1,63 @@
+# irk-tools
+
+irk-tools reúne en una sola interfaz varias utilidades para trabajar con imágenes, audio, video y transcripciones. Funciona por completo en este equipo: el servidor escucha solo en `127.0.0.1:8765` y los archivos no se envían a servicios externos.
+
+## Funcionalidades
+
+### Convertir imágenes
+
+Convierte imágenes entre PNG, JPG y WebP, de una en una o por lotes. La galería muestra la miniatura, las dimensiones y el peso de cada archivo antes de procesarlo.
+
+- **Calidad:** en JPG y WebP se ajusta entre 10 % y 100 %.
+- **Tamaño:** conserva el original o escala entre 10 % y 200 % manteniendo la proporción.
+- **Transparencia:** se conserva en PNG y WebP. Al pasar a JPG, las zonas transparentes quedan con fondo blanco.
+- **Orientación:** se aplica la rotación guardada en los metadatos de la foto.
+- **Descarga:** una imagen se descarga directamente y varias se entregan en un ZIP.
+- **Límites:** hasta 50 imágenes, 25 MiB por imagen, 250 MiB por lote, 8192 px por lado y 32 megapíxeles. No admite imágenes animadas.
+
+### MP4 a MP3
+
+Extrae la primera pista de audio de un video MP4 y la guarda como MP3. Se puede elegir calidad alta variable (VBR), 320 kbps o 192 kbps. Acepta archivos de hasta 75 GiB.
+
+### Recortar video
+
+Guarda un fragmento de un video MP4 a partir de un inicio y un fin, escritos en segundos o como `HH:MM:SS.mmm`. Antes de procesarlo se puede reproducir la selección.
+
+El resultado se recodifica a MP4 con H.264 y AAC. Esto hace que el corte sea preciso y compatible, aunque tarda más que copiar el video sin recodificar. Acepta archivos de hasta 75 GiB.
+
+### Recortar audio
+
+Guarda un fragmento de un archivo MP3, WAV o M4A, con el mismo formato de tiempos y la misma reproducción previa que el recorte de video. El resultado siempre es un MP3 de calidad alta variable. Acepta archivos de hasta 5 GiB.
+
+### Transcribir audio
+
+Convierte un MP3 en texto con Whisper, de forma local. El texto aparece a medida que avanza el proceso, y la transcripción se puede cancelar en cualquier momento.
+
+- **Modelos:** Small es el equilibrado y viene por defecto, Base es más rápido y menos preciso, y Turbo es más preciso pero usa más memoria de GPU.
+- **Idioma:** español, inglés, portugués o detección automática.
+- **Silencios:** los silencios largos se omiten por defecto.
+- **GPU y CPU:** usa la GPU y, si falla o se queda sin memoria, ofrece continuar con CPU.
+- **Revisión:** permite escuchar el audio, saltar a cualquier segmento, buscar en el texto y mostrar u ocultar los tiempos.
+- **Resultado:** el texto se puede copiar, descargar como TXT o SRT, o guardar en un catálogo.
+
+Cada transcripción puede durar hasta 6 horas. Los resultados que no se guardan en un catálogo son temporales.
+
+### Catálogos
+
+Los catálogos forman una biblioteca permanente para ordenar las transcripciones por tema. Cada uno tiene un nombre y un ícono, y las transcripciones que no pertenecen a ninguno quedan en **Sin catálogo**.
+
+- **Guardar:** al terminar una transcripción se elige un catálogo existente o se crea uno nuevo. Se guardan el texto, los tiempos y una copia del audio.
+- **Buscar:** encuentra transcripciones del catálogo abierto por título o contenido, sin distinguir mayúsculas ni acentos.
+- **Leer y escuchar:** el lector resalta cada palabra mientras suena el audio y sigue la lectura automáticamente. Al hacer clic en una palabra o un tiempo, el audio salta a ese punto.
+- **Organizar:** las transcripciones se pueden renombrar, mover de catálogo y descargar como TXT o SRT.
+- **Eliminar:** al borrar un catálogo, sus transcripciones pasan a Sin catálogo. Al borrar una transcripción se eliminan definitivamente su texto y su audio.
+- **Preguntar:** la pestaña para consultar un catálogo ya tiene su interfaz, pero todavía no responde porque no hay una IA conectada.
+
+La biblioteca se guarda en `datos/biblioteca`, dentro del repositorio e ignorada por git. Para usar otra ubicación, copia `.env.example` como `.env` y define `TOOLS_LIBRARY_DIR` con una ruta absoluta o con una ruta relativa dentro de `datos/` (por ejemplo, `datos/mi-biblioteca`), para que git la ignore.
+
+## Dependencias externas
+
+- **FFmpeg y FFprobe:** deben estar en `PATH` para las herramientas de audio, video y transcripción.
+- **Whisper:** no se instala dentro de este proyecto. irk-tools usa un entorno global, compartido con otros proyectos, mediante el comando `whisper-py`, que debe estar en `PATH`. Los modelos `small`, `base` y `large-v3-turbo` deben estar descargados en ese entorno.
+
+Si falta Whisper, solo deja de funcionar la transcripción. El resto de las herramientas y la lectura de catálogos siguen disponibles.

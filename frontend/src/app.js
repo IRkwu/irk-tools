@@ -1,0 +1,753 @@
+import { APIError, cancelJob, fetchTranscript, pickLocalFile, submitJob, submitLocalJob, waitForJob } from './shared/api.js';
+import { bindDropZone } from './shared/drop.js';
+import { changesToolOptions, isControlDisabled } from './shared/form-controls.js';
+import { collectImageOptions, formatBytes, updateImageOptionVisibility, validateImageFiles } from './features/images/images.js';
+import { collectAudioOptions, collectTrimOptions, formatTime, MAX_MEDIA_BYTES, MAX_VIDEO_BYTES, parseTime } from './features/media/media.js';
+import { createJobProgress } from './shared/job-progress.js';
+import { createLibrarySave } from './features/library/library-save.js';
+import { createLibraryView } from './features/library/library-view.js';
+import { createTranscribeTool } from './features/transcribe/transcribe-tool.js';
+import { collectTranscribeOptions } from './features/transcribe/transcription.js';
+
+const TOOL_INFO = {
+  images: {
+    label: 'Imágenes',
+    heading: 'Convertir y redimensionar imágenes',
+    intro: 'Convierte archivos WebP, PNG y JPG, o ajusta sus dimensiones.',
+    action: 'Convertir imágenes',
+    progressLabel: 'Convirtiendo',
+    format: options => options.format.toUpperCase()
+  },
+  audio: {
+    label: 'MP4 a MP3',
+    heading: 'Convertir MP4 a MP3',
+    intro: 'Extrae el audio de un video y guárdalo como archivo MP3.',
+    action: 'Extraer audio MP3',
+    progressLabel: 'Extrayendo audio',
+    format: () => 'MP3'
+  },
+  trim: {
+    label: 'Recortar video',
+    heading: 'Recortar video',
+    intro: 'Selecciona el punto de inicio y fin para guardar un fragmento.',
+    action: 'Recortar video',
+    progressLabel: 'Recortando video',
+    format: () => 'MP4'
+  },
+  trim_audio: {
+    label: 'Recortar audio',
+    heading: 'Recortar audio',
+    intro: 'Selecciona el punto de inicio y fin para guardar un fragmento MP3.',
+    action: 'Recortar audio MP3',
+    progressLabel: 'Recortando audio',
+    format: () => 'MP3'
+  },
+  transcribe: {
+    label: 'Transcribir audio',
+    heading: 'Transcribir audio',
+    intro: 'Convierte un MP3 en texto con Whisper, sin salir de este equipo.',
+    action: 'Transcribir audio',
+    format: () => 'TXT'
+  }
+};
+
+const LIBRARY_INFO = {
+  section: 'Biblioteca',
+  label: 'Catálogos',
+  heading: 'Catálogos',
+  intro: 'Ordena tus transcripciones por tema y haz preguntas sobre cada catálogo.'
+};
+
+const state = {
+  images: {
+    files: [], options: { format: 'png', quality: 85, size_mode: 'original', scale: 100 }, result: null, error: ''
+  },
+  audio: { files: [], options: { quality: 'vbr' }, result: null, error: '' },
+  trim: { files: [], options: { start: 0, end: null }, result: null, error: '' },
+  trim_audio: { files: [], options: { start: 0, end: null }, result: null, error: '' },
+  transcribe: { files: [], options: { model: 'small', language: 'es', skip_silence: true }, result: null, error: '' },
+  activeJob: null,
+  activeTool: 'images',
+  view: 'tools'
+};
+
+const navButtons = [...document.querySelectorAll('[data-tool]')];
+const libraryNav = document.querySelector('[data-library-nav]');
+const toolsView = document.querySelector('#tools-view');
+const libraryRoot = document.querySelector('#library-view');
+const forms = new Map([...document.querySelectorAll('[data-tool-form]')].map(form => [form.dataset.toolForm, form]));
+const mediaControllers = new Map([
+  ['trim', {
+    element: document.querySelector('#trim-video'),
+    previewWrap: document.querySelector('#trim-preview-wrap'),
+    warning: document.querySelector('#preview-warning'),
+    playButton: forms.get('trim').querySelector('[data-play-selection]'),
+    previewFailed: false
+  }],
+  ['trim_audio', {
+    element: document.querySelector('#trim-audio-preview'),
+    previewWrap: document.querySelector('#trim-audio-preview-wrap'),
+    warning: document.querySelector('#trim-audio-preview-warning'),
+    playButton: forms.get('trim_audio').querySelector('[data-play-selection]'),
+    previewFailed: false
+  }]
+]);
+const globalStatus = document.querySelector('#global-status');
+const jobProgress = createJobProgress(document.querySelector('#job-progress'));
+const transcribeTool = createTranscribeTool({
+  jobProgress,
+  form: forms.get('transcribe'),
+  requestRender: () => render(),
+  fetchSegments: (id, after) => fetchTranscript(id, after),
+  cancelJob,
+  showError: message => setError('transcribe', message)
+});
+const libraryView = createLibraryView({
+  root: libraryRoot,
+  audio: document.querySelector('#library-audio'),
+  dialog: document.querySelector('#library-confirm'),
+  menu: document.querySelector('#library-menu'),
+  iconPopover: document.querySelector('#library-icon-popover')
+});
+const librarySave = createLibrarySave({ onOpen: target => showLibrary(target) });
+
+let pickingFile = false;
+
+function isMediaTool(tool) {
+  return mediaControllers.has(tool);
+}
+
+function makeEntry(file, withPreview = false) {
+  const entry = { file, url: withPreview ? URL.createObjectURL(file) : null, width: null, height: null };
+  if (entry.url && file.type.startsWith('image/')) {
+    const probe = new Image();
+    probe.onload = () => {
+      entry.width = probe.naturalWidth;
+      entry.height = probe.naturalHeight;
+      if (state.images.files.includes(entry)) renderFileList('images');
+    };
+    probe.src = entry.url;
+  }
+  return entry;
+}
+
+function releaseEntry(entry) {
+  if (entry?.url) URL.revokeObjectURL(entry.url);
+}
+
+function clearResult(tool) {
+  state[tool].result = null;
+}
+
+function readRawOptions(tool) {
+  const form = forms.get(tool);
+  if (tool === 'images') {
+    state.images.options = {
+      format: form.elements.format.value,
+      quality: form.elements.quality.value,
+      size_mode: form.elements.size_mode.value,
+      scale: form.elements.scale.value
+    };
+  } else if (tool === 'audio') {
+    state.audio.options = { quality: form.elements.quality.value };
+  } else if (tool === 'transcribe') {
+    state.transcribe.options = {
+      model: form.elements.model.value,
+      language: form.elements.language.value,
+      skip_silence: form.elements.skip_silence.checked
+    };
+  } else if (isMediaTool(tool)) {
+    state[tool].options = { start: form.elements.start.value, end: form.elements.end.value };
+  }
+}
+
+function setError(tool, message, invalidNames = []) {
+  const toolState = state[tool];
+  toolState.error = message;
+  const form = forms.get(tool);
+  form.querySelectorAll('[aria-invalid="true"]').forEach(field => field.removeAttribute('aria-invalid'));
+  invalidNames.forEach(name => form.elements[name]?.setAttribute('aria-invalid', 'true'));
+  render();
+}
+
+function entryMeta(entry) {
+  const details = [formatBytes(entry.file.size)];
+  if (entry.width && entry.height) details.unshift(`${entry.width} × ${entry.height} px`);
+  return details.join(' · ');
+}
+
+function renderFileList(tool) {
+  const list = document.querySelector(`#${tool}-list`);
+  if (!list) return;
+  list.replaceChildren();
+  for (const entry of state[tool].files) {
+    const item = document.createElement('li');
+    item.className = 'file-item';
+    const thumb = document.createElement('span');
+    thumb.className = 'file-thumb';
+    if (tool === 'images' && entry.url) {
+      const image = document.createElement('img');
+      image.src = entry.url;
+      image.alt = '';
+      thumb.append(image);
+    } else {
+      thumb.textContent = tool === 'images' || tool === 'trim_audio' || tool === 'transcribe'
+        ? entry.file.name.split('.').pop().toUpperCase()
+        : 'MP4';
+      thumb.setAttribute('aria-hidden', 'true');
+    }
+    const copy = document.createElement('span');
+    copy.className = 'file-copy';
+    const name = document.createElement('strong');
+    name.textContent = entry.file.name;
+    name.title = entry.file.name;
+    const meta = document.createElement('small');
+    meta.className = 'file-meta';
+    meta.textContent = entryMeta(entry);
+    copy.append(name);
+    const remove = document.createElement('button');
+    remove.type = 'button';
+    remove.className = 'remove-file';
+    remove.dataset.removeFile = tool;
+    remove.dataset.entryIndex = String(state[tool].files.indexOf(entry));
+    remove.setAttribute('aria-label', `Quitar ${entry.file.name}`);
+    if (tool === 'images') {
+      const removeIcon = document.createElement('span');
+      removeIcon.className = 'remove-file-icon';
+      removeIcon.setAttribute('aria-hidden', 'true');
+      removeIcon.textContent = '×';
+      remove.append(removeIcon);
+      item.append(thumb, copy, meta);
+    } else {
+      copy.append(meta);
+      remove.textContent = 'Quitar';
+      item.append(thumb, copy);
+    }
+    item.append(remove);
+    list.append(item);
+  }
+  if (tool === 'images') {
+    const count = state.images.files.length;
+    const countLabel = document.querySelector('#images-count');
+    if (countLabel) countLabel.textContent = `${count} ${count === 1 ? 'imagen' : 'imágenes'}`;
+  }
+  const clearButton = document.querySelector(`[data-clear="${tool}"]`);
+  if (clearButton) clearButton.hidden = state[tool].files.length === 0;
+  const drop = document.querySelector(`[data-drop-zone="${tool}"]`);
+  if (drop) drop.classList.toggle('has-files', state[tool].files.length > 0);
+  const media = mediaControllers.get(tool);
+  if (media) {
+    media.previewWrap.classList.toggle('is-hidden', state[tool].files.length === 0);
+    if (!state[tool].files.length) media.warning.classList.add('is-hidden');
+  }
+}
+
+function resultExtension(fileName) {
+  const extension = fileName?.split('.').pop();
+  return extension ? extension.toUpperCase() : '—';
+}
+
+function renderSummary() {
+  renderGenericSummary();
+  transcribeTool.renderRail(state.activeTool, state[state.activeTool]);
+  if (state.activeTool !== 'transcribe') jobProgress.setVisible(state.activeJob?.tool === state.activeTool);
+  librarySave.render(state.activeTool === 'transcribe' ? state.transcribe.result?.job_id ?? null : null);
+}
+
+function renderGenericSummary() {
+  const tool = state.activeTool;
+  const toolState = state[tool];
+  const result = toolState.result;
+  const selected = toolState.files;
+  const badge = document.querySelector('#result-badge');
+  const name = document.querySelector('#result-name');
+  const meta = document.querySelector('#result-meta');
+  const format = document.querySelector('#result-format');
+  const detailLabel = document.querySelector('#result-detail-label');
+  const detail = document.querySelector('#result-detail');
+  const note = document.querySelector('#result-note');
+  const download = document.querySelector('#download-link');
+
+  if (result) {
+    badge.textContent = resultExtension(result.filename);
+    name.textContent = result.filename || 'Resultado listo';
+    meta.textContent = result.message || 'El archivo está listo para descargar.';
+    format.textContent = resultExtension(result.filename);
+    detailLabel.textContent = 'Estado';
+    detail.textContent = 'Procesamiento completado';
+    note.textContent = 'El archivo estará disponible temporalmente durante una hora.';
+    download.href = result.download_url;
+    download.classList.remove('is-hidden');
+    return;
+  }
+
+  download.removeAttribute('href');
+  download.classList.add('is-hidden');
+  if (state.activeJob?.tool === tool) {
+    badge.textContent = '…';
+    name.textContent = selected.length === 1 ? selected[0].file.name : `${selected.length} imágenes`;
+    meta.textContent = 'Procesando en este equipo.';
+    format.textContent = TOOL_INFO[tool].format(toolState.options);
+    detailLabel.textContent = 'Estado';
+    detail.textContent = 'En procesamiento';
+    note.textContent = 'Puedes cambiar de herramienta; el resultado se guardará aquí.';
+  } else if (selected.length) {
+    badge.textContent = TOOL_INFO[tool].format(toolState.options);
+    name.textContent = selected.length === 1 ? selected[0].file.name : `${selected.length} imágenes seleccionadas`;
+    meta.textContent = selected.length === 1 ? entryMeta(selected[0]) : `${selected.length} archivos · ${formatBytes(selected.reduce((sum, entry) => sum + entry.file.size, 0))}`;
+    format.textContent = TOOL_INFO[tool].format(toolState.options);
+    detailLabel.textContent = 'Estado';
+    detail.textContent = toolState.error ? 'Revisa los datos' : 'Listo para procesar';
+    note.textContent = 'El archivo original se mantiene intacto.';
+  } else {
+    badge.textContent = '—';
+    name.textContent = 'Sin resultado';
+    meta.textContent = 'Completa una herramienta para ver el archivo.';
+    format.textContent = '—';
+    detailLabel.textContent = 'Estado';
+    detail.textContent = 'Esperando archivos';
+    note.textContent = 'El resultado se conservará temporalmente durante una hora.';
+  }
+}
+
+function render() {
+  const tool = state.activeTool;
+  const active = state.activeJob;
+  const inLibrary = state.view === 'library';
+  const info = inLibrary ? LIBRARY_INFO : TOOL_INFO[tool];
+  document.querySelector('#breadcrumb-section').textContent = inLibrary ? LIBRARY_INFO.section : 'Herramientas';
+  document.querySelector('#breadcrumb-current').textContent = info.label;
+  document.querySelector('#page-heading').textContent = info.heading;
+  document.querySelector('#page-intro').textContent = info.intro;
+  toolsView.hidden = inLibrary;
+  libraryRoot.hidden = !inLibrary;
+  navButtons.forEach(button => {
+    if (!inLibrary && button.dataset.tool === tool) button.setAttribute('aria-current', 'page');
+    else button.removeAttribute('aria-current');
+  });
+  if (inLibrary) libraryNav.setAttribute('aria-current', 'page');
+  else libraryNav.removeAttribute('aria-current');
+  forms.forEach((form, key) => {
+    form.classList.toggle('is-hidden', key !== tool);
+    form.querySelector('.form-feedback').textContent = state[key].error;
+    const processButton = form.querySelector('.primary-button');
+    processButton.textContent = TOOL_INFO[key].action;
+    processButton.disabled = state[key].files.length === 0 || Boolean(active) || pickingFile;
+    form.querySelectorAll('input:not([data-transcript-control]), select, [data-choose], [data-clear], [data-remove-file], [data-play-selection]').forEach(control => {
+      control.disabled = isControlDisabled(control, active, mediaControllers.get(key)) || (pickingFile && control.matches('[data-choose]'));
+    });
+  });
+  transcribeTool.render(active);
+  if (active) {
+    const label = TOOL_INFO[active.tool].label;
+    globalStatus.textContent = active.tool === 'transcribe'
+      ? 'Procesando Transcribir audio. Si cierras o recargas esta página, la transcripción se cancelará.'
+      : `Procesando ${label}. La consulta se detiene al cerrar esta página; el trabajo del servidor puede continuar.`;
+  } else {
+    globalStatus.textContent = '';
+  }
+  renderSummary();
+}
+
+function setActiveTool(tool) {
+  if (!TOOL_INFO[tool]) return;
+  const cameFromLibrary = state.view === 'library';
+  state.activeTool = tool;
+  state.view = 'tools';
+  libraryView.hide();
+  render();
+  if (cameFromLibrary && tool === 'transcribe') librarySave.refresh();
+}
+
+function showLibrary(target = null) {
+  transcribeTool.pause();
+  state.view = 'library';
+  render();
+  if (target) libraryView.open(target);
+  else libraryView.show();
+}
+
+function validateMediaFile(tool, file) {
+  const name = file.name.toLowerCase();
+  if (tool === 'transcribe' && !name.endsWith('.mp3')) return 'Usa un archivo MP3.';
+  if (tool === 'transcribe') return file.size > MAX_MEDIA_BYTES ? 'El archivo supera el límite de 5 GiB.' : '';
+  if (tool === 'trim_audio' && !/\.(mp3|wav|m4a)$/.test(name)) {
+    return 'Usa un archivo MP3, WAV o M4A.';
+  }
+  if (tool !== 'trim_audio' && !name.endsWith('.mp4')) return 'Usa un archivo con extensión MP4.';
+  if (tool !== 'trim_audio') return file.size > MAX_VIDEO_BYTES ? 'El archivo supera el límite de 75 GiB.' : '';
+  if (file.size > MAX_MEDIA_BYTES) return 'El archivo supera el límite de 5 GiB.';
+  return '';
+}
+
+function resetMedia(tool, sourceUrl = null) {
+  const media = mediaControllers.get(tool);
+  if (!media) return;
+  media.element.pause();
+  delete media.element.dataset.selectionEnd;
+  media.previewFailed = false;
+  media.element.removeAttribute('src');
+  if (sourceUrl) media.element.src = sourceUrl;
+  media.element.load();
+  media.warning.classList.add('is-hidden');
+  const form = forms.get(tool);
+  form.elements.start.value = '0';
+  form.elements.end.value = '';
+  form.querySelectorAll('[data-time-range]').forEach(range => {
+    range.min = '0';
+    range.max = '0';
+    range.value = '0';
+    range.disabled = true;
+  });
+  form.querySelector('[data-time-label="start"]').textContent = formatTime(0);
+  form.querySelector('[data-time-label="end"]').textContent = 'Sin duración';
+  media.playButton.disabled = true;
+  state[tool].options = { start: '0', end: '' };
+}
+
+function addFiles(tool, fileList) {
+  if (state.activeJob) return;
+  const files = [...fileList];
+  if (!files.length) return;
+  const toolState = state[tool];
+  let accepted = [];
+  let errors = [];
+  if (tool === 'images') {
+    const existingBytes = toolState.files.reduce((total, entry) => total + entry.file.size, 0);
+    ({ accepted, errors } = validateImageFiles(files, toolState.files.length, existingBytes));
+    accepted.forEach(file => toolState.files.push(makeEntry(file, true)));
+  } else {
+    const file = files.at(-1);
+    const error = validateMediaFile(tool, file);
+    if (files.length > 1) errors.push(tool === 'trim_audio' ? 'Selecciona un solo archivo de audio.' : tool === 'transcribe' ? 'Selecciona un solo archivo MP3.' : 'Selecciona un solo archivo MP4.');
+    if (!error && files.length === 1) accepted = [file];
+    else if (error) errors.push(error);
+    if (accepted.length) {
+      toolState.files.forEach(releaseEntry);
+      const entry = makeEntry(file, isMediaTool(tool) || tool === 'transcribe');
+      toolState.files = [entry];
+      if (isMediaTool(tool)) resetMedia(tool, entry.url);
+      if (tool === 'transcribe') transcribeTool.setAudio(entry.url);
+    }
+  }
+  if (accepted.length) clearResult(tool);
+  setError(tool, errors.join(' '));
+  renderFileList(tool);
+  render();
+}
+
+function clearFiles(tool) {
+  state[tool].files.forEach(releaseEntry);
+  state[tool].files = [];
+  state[tool].error = '';
+  clearResult(tool);
+  const input = forms.get(tool).querySelector('.file-input');
+  if (input) input.value = '';
+  if (isMediaTool(tool)) resetMedia(tool);
+  if (tool === 'transcribe') transcribeTool.reset();
+  renderFileList(tool);
+  render();
+}
+
+function syncOptionChange(tool) {
+  readRawOptions(tool);
+  if (tool !== 'transcribe') clearResult(tool);
+  if (isMediaTool(tool) && state[tool].error) {
+    try {
+      collectTrimOptions(forms.get(tool));
+      state[tool].error = '';
+      forms.get(tool).querySelectorAll('[aria-invalid="true"]').forEach(field => field.removeAttribute('aria-invalid'));
+    } catch {
+    }
+  } else {
+    state[tool].error = '';
+    forms.get(tool).querySelectorAll('[aria-invalid="true"]').forEach(field => field.removeAttribute('aria-invalid'));
+  }
+  if (tool === 'images') updateImageOptionVisibility(forms.get('images'));
+  render();
+}
+
+async function chooseLocalFile(tool) {
+  if (state.activeJob || pickingFile) return;
+  pickingFile = true;
+  render();
+  try {
+    const picked = await pickLocalFile(tool);
+    if (picked.cancelled || state.activeJob) return;
+    state[tool].files.forEach(releaseEntry);
+    state[tool].files = [{ ...makeEntry({ name: picked.name, size: picked.size }), localToken: picked.token }];
+    clearResult(tool);
+    setError(tool, '');
+    renderFileList(tool);
+  } catch (error) {
+    setError(tool, error instanceof APIError ? error.message : 'No se pudo abrir el selector de archivos.');
+  } finally {
+    pickingFile = false;
+    render();
+  }
+}
+
+async function processTool(tool) {
+  const toolState = state[tool];
+  const form = forms.get(tool);
+  if (state.activeJob || pickingFile || toolState.files.length === 0) return;
+  setError(tool, '');
+  let options;
+  try {
+    options = tool === 'images'
+      ? collectImageOptions(form)
+      : tool === 'audio'
+        ? collectAudioOptions(form)
+        : tool === 'transcribe'
+          ? collectTranscribeOptions(form, transcribeTool.takeDevice())
+          : collectTrimOptions(form);
+  } catch (error) {
+    const invalid = isMediaTool(tool)
+      ? ['start', 'end']
+      : tool === 'images'
+        ? [toolState.options.size_mode === 'scale' ? 'scale' : 'quality']
+        : [];
+    setError(tool, error.message, invalid);
+    return;
+  }
+  const operation = {
+    tool,
+    files: toolState.files.map(entry => entry.file),
+    options: structuredClone(options),
+    localToken: toolState.files[0]?.localToken ?? null,
+    controller: new AbortController(),
+    id: null
+  };
+  state.activeJob = operation;
+  toolState.options = structuredClone(options);
+  clearResult(tool);
+  if (tool === 'transcribe') transcribeTool.begin();
+  else jobProgress.begin(TOOL_INFO[tool].progressLabel, 'Preparando el archivo.');
+  render();
+  try {
+    const submitted = operation.localToken
+      ? await submitLocalJob(operation.tool, operation.localToken, operation.options)
+      : await submitJob(operation.tool, operation.files, operation.options);
+    operation.id = submitted.id;
+    if (tool === 'transcribe') transcribeTool.setJob(submitted.id);
+    const completed = await waitForJob(submitted.id, async update => {
+      if (update.status !== 'processing' || state.activeJob !== operation) return;
+      if (tool === 'transcribe') await transcribeTool.update(update);
+      else jobProgress.update(update.progress ?? 0, update.progress_detail);
+      renderSummary();
+    }, operation.controller.signal);
+    if (state.activeJob === operation) {
+      toolState.result = tool === 'transcribe'
+        ? await transcribeTool.complete(completed)
+        : {
+          filename: completed.filename,
+          download_url: completed.download_url,
+          message: completed.message || 'Archivo listo para descargar.'
+        };
+      toolState.error = '';
+    }
+  } catch (error) {
+    if (error?.name !== 'AbortError' && state.activeJob === operation) {
+      const transcribeMessage = tool === 'transcribe' ? transcribeTool.fail(error) : null;
+      setError(tool, transcribeMessage ?? (error instanceof APIError ? error.message : (error?.message || 'No se pudo completar el procesamiento. Inténtalo de nuevo.')));
+    }
+  } finally {
+    if (state.activeJob === operation) {
+      state.activeJob = null;
+      render();
+    }
+  }
+}
+
+function syncTimeInputsFromRanges(tool) {
+  const form = forms.get(tool);
+  const start = form.querySelector('[data-time-range="start"]');
+  const end = form.querySelector('[data-time-range="end"]');
+  form.elements.start.value = String(Number(Number(start.value).toFixed(2)));
+  form.elements.end.value = String(Number(Number(end.value).toFixed(2)));
+  state[tool].options = { start: form.elements.start.value, end: form.elements.end.value };
+  clearResult(tool);
+  updateTimeLabels(tool);
+  setError(tool, '');
+  render();
+}
+
+function updateTimeLabels(tool) {
+  const form = forms.get(tool);
+  const media = mediaControllers.get(tool);
+  const start = Number(form.querySelector('[data-time-range="start"]').value);
+  const end = Number(form.querySelector('[data-time-range="end"]').value);
+  form.querySelector('[data-time-label="start"]').textContent = formatTime(start);
+  const duration = Number(media.element.duration);
+  form.querySelector('[data-time-label="end"]').textContent = Number.isFinite(duration) && duration > 0 ? formatTime(end) : 'Sin duración';
+}
+
+function updateSlidersFromText(tool) {
+  const form = forms.get(tool);
+  const media = mediaControllers.get(tool);
+  try {
+    const startValue = parseTime(form.elements.start.value);
+    const endValue = parseTime(form.elements.end.value);
+    const duration = Number(media.element.duration);
+    if (Number.isFinite(duration) && duration > 0) {
+      if (startValue >= 0 && startValue <= duration) form.querySelector('[data-time-range="start"]').value = String(startValue);
+      if (endValue >= 0 && endValue <= duration) form.querySelector('[data-time-range="end"]').value = String(endValue);
+    }
+  } catch {
+  }
+  updateTimeLabels(tool);
+}
+
+navButtons.forEach(button => button.addEventListener('click', () => setActiveTool(button.dataset.tool)));
+libraryNav.addEventListener('click', () => showLibrary());
+
+document.querySelectorAll('[data-choose]').forEach(button => {
+  button.addEventListener('click', () => {
+    if (button.dataset.choose === 'audio') chooseLocalFile('audio');
+    else forms.get(button.dataset.choose)?.querySelector('.file-input')?.click();
+  });
+});
+
+document.querySelectorAll('.file-input').forEach(input => {
+  input.addEventListener('change', () => {
+    const tool = input.closest('[data-tool-form]')?.dataset.toolForm;
+    if (!tool) return;
+    addFiles(tool, input.files);
+    input.value = '';
+  });
+});
+
+document.querySelectorAll('[data-drop-zone]').forEach(zone => {
+  bindDropZone(zone, zone.dataset.dropZone, addFiles, () => !state.activeJob && !pickingFile);
+});
+
+document.addEventListener('click', event => {
+  const remove = event.target.closest('[data-remove-file]');
+  if (remove) {
+    const { removeFile: tool, entryIndex } = remove.dataset;
+    const [entry] = state[tool].files.splice(Number(entryIndex), 1);
+    releaseEntry(entry);
+    clearResult(tool);
+    setError(tool, '');
+    if ((isMediaTool(tool) || tool === 'transcribe') && state[tool].files.length === 0) clearFiles(tool);
+    else {
+      renderFileList(tool);
+      render();
+    }
+  }
+  const clear = event.target.closest('[data-clear]');
+  if (clear) clearFiles(clear.dataset.clear);
+});
+
+forms.forEach((form, tool) => {
+  form.addEventListener('submit', event => {
+    event.preventDefault();
+    processTool(tool);
+  });
+  const onOptionEvent = event => {
+    if (changesToolOptions(event.target)) syncOptionChange(tool);
+  };
+  form.addEventListener('input', onOptionEvent);
+  form.addEventListener('change', onOptionEvent);
+});
+
+function bindMediaController(tool) {
+  const controller = mediaControllers.get(tool);
+  const media = controller.element;
+  const form = forms.get(tool);
+
+  media.addEventListener('loadedmetadata', () => {
+    const duration = Number(media.duration);
+    if (!Number.isFinite(duration) || duration <= 0) {
+      controller.previewFailed = true;
+      controller.warning.classList.remove('is-hidden');
+      render();
+      return;
+    }
+    controller.previewFailed = false;
+    form.querySelectorAll('[data-time-range]').forEach(range => {
+      range.min = '0';
+      range.max = String(duration);
+      range.step = '0.01';
+      range.disabled = false;
+    });
+    if (!form.elements.end.value.trim()) form.elements.end.value = String(duration);
+    updateSlidersFromText(tool);
+    controller.playButton.disabled = false;
+    controller.warning.classList.add('is-hidden');
+    readRawOptions(tool);
+    render();
+  });
+
+  media.addEventListener('error', () => {
+    if (!state[tool].files.length) return;
+    controller.previewFailed = true;
+    controller.warning.classList.remove('is-hidden');
+    form.querySelectorAll('[data-time-range]').forEach(range => { range.disabled = true; });
+    controller.playButton.disabled = true;
+    render();
+  });
+
+  form.elements.start.addEventListener('input', () => updateSlidersFromText(tool));
+  form.elements.end.addEventListener('input', () => updateSlidersFromText(tool));
+  form.querySelectorAll('[data-time-range]').forEach(range => {
+    range.addEventListener('input', () => syncTimeInputsFromRanges(tool));
+  });
+  controller.playButton.addEventListener('click', async () => {
+    try {
+      const { start, end } = collectTrimOptions(form);
+      media.currentTime = start;
+      await media.play();
+      setError(tool, '');
+      media.dataset.selectionEnd = String(end);
+    } catch (error) {
+      setError(tool, error.message || 'No se pudo reproducir la selección.', ['start', 'end']);
+    }
+  });
+  media.addEventListener('timeupdate', () => {
+    const selectionEnd = Number(media.dataset.selectionEnd);
+    if (Number.isFinite(selectionEnd) && media.currentTime >= selectionEnd) {
+      media.pause();
+      delete media.dataset.selectionEnd;
+    }
+  });
+}
+
+mediaControllers.forEach((_controller, tool) => bindMediaController(tool));
+
+window.addEventListener('pagehide', event => {
+  if (state.activeJob) {
+    const operation = state.activeJob;
+    operation.controller.abort();
+    if (operation.tool === 'transcribe') {
+      if (operation.id) navigator.sendBeacon(`/api/jobs/${encodeURIComponent(operation.id)}/cancel`);
+      transcribeTool.fail({ code: 'cancelled' });
+      state.transcribe.error = '';
+    } else {
+      state[operation.tool].error = 'La consulta se detuvo al salir de esta página; el trabajo del servidor puede continuar.';
+    }
+    state.activeJob = null;
+  }
+  if (!event.persisted) {
+    Object.values(state).forEach(toolState => {
+      toolState?.files?.forEach(releaseEntry);
+    });
+    mediaControllers.forEach(({ element }) => {
+      element.pause();
+      element.removeAttribute('src');
+      element.load();
+    });
+  }
+  render();
+});
+window.addEventListener('pageshow', event => {
+  if (event.persisted) render();
+});
+
+updateImageOptionVisibility(forms.get('images'));
+renderFileList('images');
+renderFileList('audio');
+renderFileList('trim');
+renderFileList('trim_audio');
+renderFileList('transcribe');
+render();

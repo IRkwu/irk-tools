@@ -1,0 +1,575 @@
+from __future__ import annotations
+
+from contextlib import asynccontextmanager
+import json
+import logging
+import re
+import shutil
+import sqlite3
+import tempfile
+from pathlib import Path
+from typing import Annotated, Literal
+from urllib.parse import urlsplit
+
+from fastapi import Depends, FastAPI, File, Form, HTTPException, Query, Request, UploadFile
+from fastapi.concurrency import run_in_threadpool
+from fastapi.responses import FileResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
+from pydantic import ValidationError
+
+from .core.config import (
+    MAX_AUDIO_BYTES,
+    MAX_VIDEO_BYTES,
+    MULTIPART_MARGIN_BYTES,
+    Settings,
+)
+from .tools.images.service import process_images
+from .core.jobs import (
+    BusyError,
+    Job,
+    JobManager,
+    MissingExecutableError,
+    NotReadyError,
+    UnknownJobError,
+)
+from .library.store import Library, LibraryError
+from .library.router import router as library_router
+from .tools.mp4_to_mp3.service import extract_audio
+from .tools.trim_audio.service import trim_audio
+from .tools.trim_video.service import trim_video
+from .tools.mp4_to_mp3.schemas import AudioOptions, LocalAudioJobRequest, LocalPickRequest
+from .tools.images.schemas import ImageOptions
+from .core.jobs import JobView
+from .tools.transcribe.schemas import TranscribeOptions
+from .shared.trim import TrimOptions
+from .shared.file_picker import (
+    LocalSelections,
+    NativeFilePicker,
+    PickerBusyError,
+    PickerUnavailableError,
+)
+from .core.runtime import exclusive_lock, runtime_lock_path
+from .tools.transcribe.service import (
+    MISSING_WHISPER_MESSAGE,
+    transcribe_audio,
+    whisper_available,
+)
+
+
+logger = logging.getLogger(__name__)
+_CHUNK_SIZE = 1024 * 1024
+_MAX_REQUEST_BYTES = max(MAX_VIDEO_BYTES, MAX_AUDIO_BYTES) + MULTIPART_MARGIN_BYTES
+_CONTENT_LENGTH_RE = re.compile(r"[0-9]+", re.ASCII)
+_IMAGE_EXTENSIONS = {".png", ".jpg", ".jpeg", ".webp"}
+_VIDEO_EXTENSIONS = {".mp4"}
+_AUDIO_EXTENSIONS = {".mp3", ".wav", ".m4a"}
+_TRANSCRIBE_EXTENSIONS = {".mp3"}
+
+
+def parse_options(
+    tool: str, raw: str
+) -> ImageOptions | AudioOptions | TrimOptions | TranscribeOptions:
+    models = {
+        "images": ImageOptions,
+        "audio": AudioOptions,
+        "trim": TrimOptions,
+        "trim_audio": TrimOptions,
+        "transcribe": TranscribeOptions,
+    }
+    model = models.get(tool)
+    if model is None:
+        raise HTTPException(status_code=422, detail="Herramienta no válida.")
+    try:
+        data = json.loads(raw)
+        return model.model_validate(data)
+    except (json.JSONDecodeError, ValidationError, TypeError, ValueError) as exc:
+        raise HTTPException(
+            status_code=422, detail="Revisa las opciones de la herramienta."
+        ) from exc
+
+
+def _extension(filename: str | None) -> str:
+    basename = (filename or "").replace("\\", "/").rsplit("/", 1)[-1]
+    if not basename:
+        return ""
+    return Path(basename).suffix.casefold()
+
+
+def _validate_uploads(tool: str, files: list[UploadFile], settings: Settings) -> None:
+    if not files:
+        raise HTTPException(status_code=422, detail="Selecciona al menos un archivo.")
+
+    if tool == "images":
+        if len(files) > settings.max_images:
+            raise HTTPException(
+                status_code=422,
+                detail=f"Selecciona como máximo {settings.max_images} imágenes.",
+            )
+        allowed_extensions = _IMAGE_EXTENSIONS
+    elif tool == "trim_audio":
+        if len(files) != 1:
+            raise HTTPException(
+                status_code=422,
+                detail="Selecciona un solo archivo de audio.",
+            )
+        allowed_extensions = _AUDIO_EXTENSIONS
+    elif tool == "transcribe":
+        if len(files) != 1:
+            raise HTTPException(
+                status_code=422,
+                detail="Selecciona un solo archivo MP3.",
+            )
+        allowed_extensions = _TRANSCRIBE_EXTENSIONS
+    else:
+        if len(files) != 1:
+            raise HTTPException(
+                status_code=422,
+                detail="Selecciona un solo archivo MP4.",
+            )
+        allowed_extensions = _VIDEO_EXTENSIONS
+
+    for upload in files:
+        if _extension(upload.filename) not in allowed_extensions:
+            if tool == "images":
+                detail = "Usa archivos PNG, JPEG o WebP."
+            elif tool == "trim_audio":
+                detail = "Usa un archivo MP3, WAV o M4A."
+            elif tool == "transcribe":
+                detail = "Usa un archivo MP3."
+            else:
+                detail = "Usa un archivo con extensión MP4."
+            raise HTTPException(status_code=422, detail=detail)
+
+
+def _require_video_executables() -> None:
+    for name, label in (("ffmpeg", "FFmpeg"), ("ffprobe", "FFprobe")):
+        if shutil.which(name) is None:
+            raise MissingExecutableError(f"No se encontró {label} en PATH.")
+
+
+async def _close_uploads(files: list[UploadFile]) -> None:
+    import asyncio
+
+    if not files:
+        return
+    closing = asyncio.gather(
+        *(upload.close() for upload in files), return_exceptions=True
+    )
+    try:
+        await asyncio.shield(closing)
+    except asyncio.CancelledError:
+        await closing
+        raise
+
+
+def _is_local_authority(authority: str) -> bool:
+    try:
+        parsed = urlsplit(f"//{authority}")
+        parsed.port
+    except ValueError:
+        return False
+    return parsed.hostname in {"127.0.0.1", "localhost", "::1"}
+
+
+def _origin_matches_host(origin: str, host: str) -> bool:
+    try:
+        return urlsplit(origin).netloc == host
+    except ValueError:
+        return False
+
+
+def _require_local_json(request: Request) -> None:
+    host = request.headers.get("host", "")
+    if not _is_local_authority(host):
+        raise HTTPException(status_code=403, detail="Origen no permitido.")
+    origin = request.headers.get("origin")
+    if origin is not None and not _origin_matches_host(origin, host):
+        raise HTTPException(status_code=403, detail="Origen no permitido.")
+    fetch_site = request.headers.get("sec-fetch-site")
+    if fetch_site is not None and fetch_site != "same-origin":
+        raise HTTPException(status_code=403, detail="Origen no permitido.")
+    content_type = request.headers.get("content-type", "").split(";", 1)[0].strip()
+    if content_type.casefold() != "application/json":
+        raise HTTPException(status_code=415, detail="La solicitud debe ser JSON.")
+
+
+def create_app(settings: Settings | None = None) -> FastAPI:
+    limits = settings or Settings()
+    frontend_dir = Path(__file__).resolve().parents[1] / "frontend"
+    index_path = frontend_dir / "index.html"
+    upload_spool_dir = limits.root_dir.parent / "uploads"
+
+    @asynccontextmanager
+    async def lifespan(app: FastAPI):
+        with exclusive_lock(runtime_lock_path(limits.root_dir)):
+            previous_tempdir = tempfile.tempdir
+            manager: JobManager | None = None
+            try:
+                upload_spool_dir.mkdir(parents=True, exist_ok=True)
+                tempfile.tempdir = str(upload_spool_dir)
+                manager = JobManager(
+                    limits.root_dir,
+                    ttl_seconds=limits.ttl_seconds,
+                    cleanup_interval_seconds=limits.cleanup_interval_seconds,
+                )
+                app.state.manager = manager
+                app.state.file_picker = NativeFilePicker()
+                try:
+                    app.state.library = Library(limits.library_dir)
+                except (LibraryError, sqlite3.Error, OSError):
+                    logger.exception("No se pudo abrir la biblioteca.")
+                    app.state.library = None
+                yield
+            finally:
+                try:
+                    try:
+                        if app.state.file_picker is not None:
+                            app.state.file_picker.close()
+                    finally:
+                        if manager is not None:
+                            manager.close()
+                finally:
+                    app.state.manager = None
+                    app.state.file_picker = None
+                    app.state.library = None
+                    tempfile.tempdir = previous_tempdir
+
+    app = FastAPI(lifespan=lifespan)
+    app.state.settings = limits
+    app.state.manager = None
+    app.state.library = None
+    app.state.file_picker = None
+    app.state.local_selections = LocalSelections()
+    app.state.upload_spool_dir = upload_spool_dir
+    app.include_router(library_router)
+
+    @app.middleware("http")
+    async def validate_content_length(request: Request, call_next):
+        if request.method == "POST" and request.url.path == "/api/jobs":
+            raw_length = request.headers.get("content-length")
+            if raw_length is None:
+                return JSONResponse(
+                    status_code=411,
+                    content={"detail": "La carga debe incluir Content-Length."},
+                )
+            if _CONTENT_LENGTH_RE.fullmatch(raw_length) is None:
+                return JSONResponse(
+                    status_code=400,
+                    content={"detail": "Content-Length no es válido."},
+                )
+            try:
+                content_length = int(raw_length)
+            except ValueError:
+                return JSONResponse(
+                    status_code=400,
+                    content={"detail": "Content-Length no es válido."},
+                )
+            if content_length > _MAX_REQUEST_BYTES:
+                return JSONResponse(
+                    status_code=413,
+                    content={"detail": "La carga supera el tamaño máximo permitido."},
+                )
+        response = await call_next(request)
+        if request.url.path == "/" or request.url.path.startswith("/static/"):
+            response.headers["Cache-Control"] = "no-cache"
+        return response
+
+    @app.post("/api/jobs", status_code=202)
+    async def submit_job(
+        request: Request,
+        tool: Annotated[str, Form()],
+        options: Annotated[str, Form()],
+        files: Annotated[list[UploadFile], File()],
+    ) -> dict[str, str]:
+        job: Job | None = None
+        saved_inputs: list[Path] = []
+        started = False
+        manager: JobManager = request.app.state.manager
+        try:
+            parsed_options = parse_options(tool, options)
+            _validate_uploads(tool, files, limits)
+            if tool in {"audio", "trim", "trim_audio", "transcribe"}:
+                try:
+                    _require_video_executables()
+                except MissingExecutableError as exc:
+                    raise HTTPException(status_code=503, detail=str(exc)) from exc
+            if tool == "transcribe" and not whisper_available():
+                raise HTTPException(status_code=503, detail=MISSING_WHISPER_MESSAGE)
+
+            try:
+                job = manager.reserve(tool)
+            except BusyError as exc:
+                raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+            per_file_limit = (
+                limits.max_image_bytes
+                if tool == "images"
+                else limits.max_audio_bytes
+                if tool in {"trim_audio", "transcribe"}
+                else limits.max_video_bytes
+            )
+            batch_limit = (
+                limits.max_batch_bytes
+                if tool == "images"
+                else limits.max_audio_bytes
+                if tool in {"trim_audio", "transcribe"}
+                else limits.max_video_bytes
+            )
+            total_bytes = 0
+            input_specs: list[tuple[Path, str]] = []
+            for index, upload in enumerate(files, start=1):
+                input_path = job.directory / f"input-{index:03}.bin"
+                saved_inputs.append(input_path)
+                file_bytes = 0
+                with input_path.open("xb") as destination:
+                    while True:
+                        chunk = await upload.read(_CHUNK_SIZE)
+                        if not chunk:
+                            break
+                        file_bytes += len(chunk)
+                        total_bytes += len(chunk)
+                        if file_bytes > per_file_limit or total_bytes > batch_limit:
+                            raise HTTPException(
+                                status_code=413,
+                                detail="El archivo supera el tamaño permitido.",
+                            )
+                        destination.write(chunk)
+                input_specs.append((input_path, upload.filename or "archivo"))
+
+            worker_options = parsed_options.model_copy(deep=True)
+
+            def report_progress(value: float, detail: str | None = None) -> None:
+                manager.update_progress(job.id, value, detail)
+
+            def run(destination: Path):
+                if tool == "images":
+                    return process_images(
+                        input_specs,
+                        worker_options,
+                        destination,
+                        limits,
+                        on_progress=report_progress,
+                    )
+                source, original_name = input_specs[0]
+                if tool == "audio":
+                    return extract_audio(
+                        source,
+                        original_name,
+                        worker_options,
+                        destination,
+                        limits,
+                        on_progress=report_progress,
+                    )
+                if tool == "trim_audio":
+                    return trim_audio(
+                        source,
+                        original_name,
+                        worker_options,
+                        destination,
+                        limits,
+                        on_progress=report_progress,
+                    )
+                if tool == "transcribe":
+                    return transcribe_audio(
+                        source,
+                        original_name,
+                        worker_options,
+                        destination,
+                        limits,
+                        on_progress=lambda value: manager.update_progress(
+                            job.id, value
+                        ),
+                        on_segment=lambda segment: manager.append_segment(
+                            job.id, segment
+                        ),
+                        register_cancel=lambda callback: manager.set_cancel_callback(
+                            job.id, callback
+                        ),
+                    )
+                return trim_video(
+                    source,
+                    original_name,
+                    worker_options,
+                    destination,
+                    limits,
+                    on_progress=report_progress,
+                )
+
+            manager.start(job.id, run)
+            started = True
+            return {"id": job.id, "status": "processing"}
+        except BaseException:
+            if job is not None and not started:
+                for path in saved_inputs:
+                    try:
+                        path.unlink(missing_ok=True)
+                    except OSError:
+                        pass
+                try:
+                    manager.fail(job.id, "No se pudo guardar la carga.")
+                except Exception:
+                    pass
+            raise
+        finally:
+            await _close_uploads(files)
+
+    @app.post("/api/local-files/pick", dependencies=[Depends(_require_local_json)])
+    async def pick_local_file(
+        _payload: LocalPickRequest, request: Request
+    ) -> dict[str, object]:
+        try:
+            selected = await run_in_threadpool(request.app.state.file_picker.pick_mp4)
+        except PickerBusyError as exc:
+            raise HTTPException(status_code=409, detail="Ya hay un selector abierto.") from exc
+        except PickerUnavailableError as exc:
+            raise HTTPException(
+                status_code=503, detail="No se pudo abrir el selector de archivos."
+            ) from exc
+        if selected is None:
+            return {"cancelled": True}
+        if selected.suffix.casefold() not in _VIDEO_EXTENSIONS:
+            raise HTTPException(status_code=422, detail="Usa un archivo con extensión MP4.")
+        try:
+            size = selected.stat().st_size
+        except OSError as exc:
+            raise HTTPException(status_code=422, detail="No se pudo leer el archivo.") from exc
+        if size > limits.max_video_bytes:
+            raise HTTPException(status_code=413, detail="El archivo supera el tamaño permitido.")
+        token = request.app.state.local_selections.remember(selected)
+        return {"cancelled": False, "token": token, "name": selected.name, "size": size}
+
+    @app.post(
+        "/api/jobs/local",
+        status_code=202,
+        dependencies=[Depends(_require_local_json)],
+    )
+    async def submit_local_job(
+        payload: LocalAudioJobRequest, request: Request
+    ) -> dict[str, str]:
+        source = request.app.state.local_selections.resolve(payload.token)
+        if source is None:
+            raise HTTPException(status_code=404, detail="Vuelve a seleccionar el archivo.")
+        try:
+            _require_video_executables()
+        except MissingExecutableError as exc:
+            raise HTTPException(status_code=503, detail=str(exc)) from exc
+        manager: JobManager = request.app.state.manager
+        try:
+            job = manager.reserve(payload.tool)
+        except BusyError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+        started = False
+        try:
+            worker_options = payload.options.model_copy(deep=True)
+
+            def report_progress(value: float, detail: str | None = None) -> None:
+                manager.update_progress(job.id, value, detail)
+
+            def run(destination: Path):
+                return extract_audio(
+                    source,
+                    source.name,
+                    worker_options,
+                    destination,
+                    limits,
+                    on_progress=report_progress,
+                )
+
+            manager.start(job.id, run)
+            started = True
+        except BaseException:
+            if not started:
+                try:
+                    manager.fail(job.id, "No se pudo iniciar el trabajo.")
+                except Exception:
+                    pass
+            raise
+        return {"id": job.id, "status": "processing"}
+
+    @app.get("/api/jobs/{job_id}", response_model=JobView)
+    async def get_job(job_id: str, request: Request) -> dict[str, object]:
+        manager: JobManager = request.app.state.manager
+        manager.cleanup()
+        try:
+            return manager.view(job_id)
+        except UnknownJobError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+    @app.get("/api/jobs/{job_id}/download")
+    async def download_job(
+        job_id: str,
+        request: Request,
+        output_format: Annotated[
+            Literal["txt", "srt"] | None, Query(alias="format")
+        ] = None,
+    ) -> FileResponse:
+        manager: JobManager = request.app.state.manager
+        manager.cleanup()
+        try:
+            result = manager.result(job_id, output_format)
+        except UnknownJobError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        except NotReadyError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+        return FileResponse(
+            result.path,
+            filename=result.filename,
+            media_type=result.media_type,
+        )
+
+    @app.get("/api/jobs/{job_id}/transcript")
+    async def get_transcript(
+        job_id: str,
+        request: Request,
+        after: Annotated[int, Query(ge=0)] = 0,
+    ) -> dict[str, object]:
+        manager: JobManager = request.app.state.manager
+        try:
+            segments, total = manager.segments(job_id, after)
+        except UnknownJobError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        return {"segments": segments, "total": total}
+
+    @app.post("/api/jobs/{job_id}/cancel", status_code=202)
+    async def cancel_job(job_id: str, request: Request) -> dict[str, str]:
+        manager: JobManager = request.app.state.manager
+        try:
+            if manager.view(job_id)["tool"] != "transcribe":
+                raise HTTPException(
+                    status_code=409, detail="Este trabajo no se puede cancelar."
+                )
+            await run_in_threadpool(manager.cancel, job_id)
+        except UnknownJobError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        except NotReadyError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+        return {"id": job_id, "status": "cancelling"}
+
+    @app.get("/api/health")
+    async def health(request: Request) -> dict[str, bool]:
+        manager: JobManager = request.app.state.manager
+        return {
+            "ffmpeg": shutil.which("ffmpeg") is not None,
+            "ffprobe": shutil.which("ffprobe") is not None,
+            "whisper": whisper_available(),
+            "busy": manager.is_busy,
+        }
+
+    @app.get("/", include_in_schema=False)
+    async def index():
+        if not index_path.is_file():
+            return JSONResponse(
+                status_code=404,
+                content={"detail": "La interfaz local todavía no está disponible."},
+            )
+        return FileResponse(index_path, media_type="text/html")
+
+    app.mount(
+        "/static",
+        StaticFiles(directory=str(frontend_dir), check_dir=False),
+        name="static",
+    )
+    return app
+
+
+app = create_app()

@@ -1,0 +1,346 @@
+<!doctype html>
+<html lang="es" data-theme="claro">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>irk-tools · herramientas locales</title>
+  <script src="/static/src/shared/theme.js"></script>
+  <link rel="stylesheet" href="/static/src/styles/base.css">
+  <link rel="stylesheet" href="/static/src/features/library/library.css">
+</head>
+<body>
+  <div class="shell">
+    <aside class="sidebar">
+      <div class="brand"><span class="brand-mark" aria-hidden="true">⌘</span>irk-tools</div>
+      <p class="section-label">Herramientas</p>
+      <nav class="tool-nav" aria-label="Herramientas disponibles">
+        <button class="nav-button" type="button" data-tool="images" aria-current="page">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="8" cy="8" r="1.5"/><path d="m3 16 5-5 5 5 3-3 5 5"/></svg>Imágenes
+        </button>
+        <button class="nav-button" type="button" data-tool="audio" aria-current="false">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18V5l11-2v13M9 8l11-2"/><ellipse cx="6" cy="18" rx="3" ry="3"/><ellipse cx="17" cy="16" rx="3" ry="3"/></svg>MP4 a MP3
+        </button>
+        <button class="nav-button" type="button" data-tool="trim" aria-current="false">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="6" r="3"/><circle cx="5" cy="18" r="3"/><path d="m8 8 13 13M8 16 21 3"/></svg>Recortar video
+        </button>
+        <button class="nav-button" type="button" data-tool="trim_audio" aria-current="false">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18V5l11-2v13M9 8l11-2"/><ellipse cx="6" cy="18" rx="3" ry="3"/><ellipse cx="17" cy="16" rx="3" ry="3"/><path d="m4 4 16 16"/></svg>Recortar audio
+        </button>
+        <button class="nav-button" type="button" data-tool="transcribe" aria-current="false">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a3 3 0 0 0-3 3v5a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3Z"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3M9 21h6"/></svg>Transcribir audio
+        </button>
+      </nav>
+      <p class="section-label library-label">Biblioteca</p>
+      <nav class="tool-nav" aria-label="Biblioteca">
+        <button class="nav-button" type="button" data-library-nav>
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h6v16H4zM10 4h5v16h-5z"/><path d="m16 5 4-1 2 15-4 1z"/></svg>Catálogos
+        </button>
+      </nav>
+      <div class="local-note"><span class="dot" aria-hidden="true"></span>Procesamiento local<p>Los archivos se procesan en este equipo.</p></div>
+    </aside>
+
+    <main class="main">
+      <div class="topbar">
+        <p class="breadcrumb"><span id="breadcrumb-section">Herramientas</span> <span aria-hidden="true">/</span> <span id="breadcrumb-current">Imágenes</span></p>
+        <label class="theme-picker">
+          <span>Tema</span>
+          <select data-theme-select aria-label="Tema visual">
+            <option value="claro">Claro</option>
+            <option value="cafe-claro">Café claro</option>
+            <option value="cafe">Café oscuro</option>
+          </select>
+        </label>
+      </div>
+
+      <header class="heading-row">
+        <div class="heading-copy">
+          <h1 id="page-heading">Convertir y redimensionar imágenes</h1>
+          <p class="intro" id="page-intro">Convierte archivos WebP, PNG y JPG, o ajusta sus dimensiones.</p>
+        </div>
+      </header>
+
+      <div class="work-area" id="tools-view">
+        <section class="panel workspace" aria-label="Área de trabajo">
+          <div class="panel-inner">
+            <form class="tool-form" data-tool-form="images" novalidate>
+              <div class="workflow">
+                <div class="workflow-column image-selection-column">
+                  <h2 class="step-heading"><span class="step-number">1</span><span>Selecciona imágenes</span></h2>
+                  <div class="drop-area image-drop-area" data-drop-zone="images">
+                    <span class="upload-icon" aria-hidden="true"><svg class="icon" viewBox="0 0 24 24"><path d="M12 16V4m-5 5 5-5 5 5M4 16v4h16v-4"/></svg></span>
+                    <strong>Arrastra los archivos aquí</strong>
+                    <p>WebP, PNG o JPG · Selección múltiple</p>
+                    <input class="visually-hidden file-input" id="images-files" type="file" accept=".webp,.png,.jpg,.jpeg,image/webp,image/png,image/jpeg" multiple tabindex="-1" aria-label="Seleccionar imágenes PNG, JPG o WebP" aria-describedby="images-file-hint images-error">
+                    <button class="choose-button" type="button" data-choose="images">Seleccionar archivos</button>
+                  </div>
+                  <p class="field-hint" id="images-file-hint">Hasta 50 imágenes · 25 MiB por archivo · 250 MiB por lote.</p>
+                </div>
+
+                <div class="workflow-column options-column">
+                  <h2 class="step-heading"><span class="step-number">2</span><span>Configura el resultado</span></h2>
+                  <div class="fields two-columns">
+                    <div class="field-group">
+                      <label for="image-format">Formato de salida</label>
+                      <select id="image-format" name="format" aria-describedby="image-format-hint images-error">
+                        <option value="png">PNG</option><option value="webp">WebP</option><option value="jpg">JPG</option>
+                      </select>
+                    </div>
+                    <div class="field-group range-field" id="quality-group">
+                      <label class="image-range-label" for="image-quality">Calidad <output id="image-quality-output" for="image-quality">85 %</output></label>
+                      <input id="image-quality" name="quality" type="range" min="10" max="100" step="1" value="85" aria-describedby="image-format-hint images-error">
+                    </div>
+                  </div>
+                  <p class="field-hint" id="image-format-hint">El PNG conserva la transparencia. La calidad se aplica a WebP y JPG.</p>
+                  <div class="choice-card">
+                    <h3>Dimensiones</h3>
+                    <div class="field-group">
+                      <label for="image-size-mode">Tamaño de salida</label>
+                      <select id="image-size-mode" name="size_mode" aria-describedby="images-error"><option value="original">Conservar original</option><option value="scale">Escala por porcentaje</option></select>
+                    </div>
+                    <div class="fields single-column conditional-fields" id="scale-fields" hidden>
+                      <div class="field-group range-field">
+                        <label class="image-range-label" for="image-scale">Escala <output id="image-scale-output" for="image-scale">100 %</output></label>
+                        <input id="image-scale" name="scale" type="range" min="10" max="200" step="1" value="100" aria-describedby="scale-hint images-error">
+                        <small class="field-hint" id="scale-hint">Entre 10 % y 200 % del tamaño original. La proporción se conserva.</small>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+              <section class="image-gallery" aria-labelledby="images-gallery-heading">
+                <div class="image-gallery-heading">
+                  <div>
+                    <h2 id="images-gallery-heading">Imágenes seleccionadas</h2>
+                    <p class="image-gallery-count" id="images-count" aria-live="polite">0 imágenes</p>
+                  </div>
+                  <button class="text-button clear-files image-clear-button" type="button" data-clear="images" hidden>Vaciar lista</button>
+                </div>
+                <div class="image-gallery-scroll">
+                  <ul class="file-list image-gallery-list" id="images-list" aria-label="Galería de imágenes seleccionadas"></ul>
+                </div>
+              </section>
+              <p class="form-feedback" id="images-error" role="status" aria-live="polite"></p>
+              <div class="form-bottom"><span>El archivo original se mantiene intacto.</span><button class="primary-button" type="submit" disabled>Convertir imágenes</button></div>
+            </form>
+
+            <form class="tool-form is-hidden" data-tool-form="audio" novalidate>
+              <div class="workflow">
+                <div class="workflow-column">
+                  <h2 class="step-heading"><span class="step-number">1</span><span>Selecciona un video</span></h2>
+                  <div class="drop-area compact-drop" data-drop-zone="audio">
+                    <span class="upload-icon" aria-hidden="true"><svg class="icon" viewBox="0 0 24 24"><path d="M12 16V4m-5 5 5-5 5 5M4 16v4h16v-4"/></svg></span>
+                    <strong>Arrastra un video aquí</strong><p>MP4 · Un archivo por conversión</p>
+                    <input class="visually-hidden file-input" id="audio-file" type="file" accept=".mp4,video/mp4" tabindex="-1" aria-label="Seleccionar un video MP4 para extraer audio" aria-describedby="audio-file-hint audio-error">
+                    <button class="choose-button" type="button" data-choose="audio">Seleccionar archivo</button>
+                  </div>
+                  <p class="field-hint" id="audio-file-hint">MP4 · Hasta 75 GiB por archivo.</p>
+                  <ul class="file-list single-file-list" id="audio-list" aria-label="Video seleccionado"></ul>
+                </div>
+                <div class="workflow-column options-column">
+                  <h2 class="step-heading"><span class="step-number">2</span><span>Configura el audio</span></h2>
+                  <div class="fields two-columns">
+                    <div class="field-group"><label for="audio-quality">Calidad de audio</label><select id="audio-quality" name="quality" aria-describedby="audio-error"><option value="vbr">Alta · VBR</option><option value="320">320 kbps</option><option value="192">192 kbps</option></select></div>
+                    <div class="field-group"><label for="audio-output">Formato de salida</label><input id="audio-output" type="text" value="MP3" readonly></div>
+                  </div>
+                  <p class="field-hint">Se extrae la pista de audio disponible en el MP4.</p>
+                  <div class="choice-card empty-state"><span class="format-badge">MP3</span><div><h3>Archivo de salida</h3><p>Audio MP3 · El resultado listo se mostrará en el panel lateral.</p></div></div>
+                </div>
+              </div>
+              <p class="form-feedback" id="audio-error" role="status" aria-live="polite"></p>
+              <div class="form-bottom"><span>El archivo original se mantiene intacto.</span><button class="primary-button" type="submit" disabled>Extraer audio MP3</button></div>
+            </form>
+
+            <form class="tool-form is-hidden" data-tool-form="trim" novalidate>
+              <div class="workflow">
+                <div class="workflow-column">
+                  <h2 class="step-heading"><span class="step-number">1</span><span>Vista previa del video</span></h2>
+                  <div class="drop-area compact-drop" data-drop-zone="trim">
+                    <span class="upload-icon" aria-hidden="true"><svg class="icon" viewBox="0 0 24 24"><path d="M12 16V4m-5 5 5-5 5 5M4 16v4h16v-4"/></svg></span>
+                    <strong>Selecciona un video MP4</strong><p>MP4 · Un archivo por recorte</p>
+                    <input class="visually-hidden file-input" id="trim-file" type="file" accept=".mp4,video/mp4" tabindex="-1" aria-label="Seleccionar un video MP4 para recortar" aria-describedby="trim-file-hint trim-error">
+                    <button class="choose-button" type="button" data-choose="trim">Seleccionar archivo</button>
+                  </div>
+                  <p class="field-hint" id="trim-file-hint">MP4 · Hasta 75 GiB por archivo. La vista previa puede no estar disponible para algunos archivos; puedes escribir los tiempos manualmente.</p>
+                  <ul class="file-list single-file-list" id="trim-list" aria-label="Video seleccionado"></ul>
+                  <div class="video-wrap is-hidden" id="trim-preview-wrap">
+                    <video id="trim-video" controls preload="metadata" aria-label="Vista previa del video seleccionado"></video>
+                    <p class="field-hint preview-warning is-hidden" id="preview-warning" role="status">No se pudo cargar la vista previa. Introduce los tiempos manualmente.</p>
+                  </div>
+                </div>
+                <div class="workflow-column options-column">
+                  <h2 class="step-heading"><span class="step-number">2</span><span>Define el fragmento</span></h2>
+                  <div class="fields two-columns time-fields">
+                    <div class="field-group"><label for="trim-start">Inicio del fragmento</label><input id="trim-start" name="start" type="text" value="0" inputmode="decimal" autocomplete="off" aria-describedby="time-hint trim-error"></div>
+                    <div class="field-group"><label for="trim-end">Fin del fragmento</label><input id="trim-end" name="end" type="text" value="" inputmode="decimal" autocomplete="off" aria-describedby="time-hint trim-error"></div>
+                  </div>
+                  <div class="range-group">
+                    <label for="trim-start-range">Ajustar inicio <span id="trim-start-label" data-time-label="start">0 s</span></label><input id="trim-start-range" data-time-range="start" type="range" min="0" max="0" step="0.01" value="0" disabled aria-label="Ajustar punto de inicio">
+                    <label for="trim-end-range">Ajustar fin <span id="trim-end-label" data-time-label="end">Sin duración</span></label><input id="trim-end-range" data-time-range="end" type="range" min="0" max="0" step="0.01" value="0" disabled aria-label="Ajustar punto de fin">
+                  </div>
+                  <p class="field-hint" id="time-hint">Usa segundos o HH:MM:SS.mmm. La salida será MP4 H.264/AAC recodificado.</p>
+                  <button class="secondary-button" type="button" id="play-selection" data-play-selection disabled>Reproducir selección</button>
+                  <div class="choice-card empty-state"><span class="format-badge">MP4</span><div><h3>Formato de salida</h3><p>H.264/AAC · Recodificación del fragmento elegido.</p></div></div>
+                </div>
+              </div>
+              <p class="form-feedback" id="trim-error" role="status" aria-live="polite"></p>
+              <div class="form-bottom"><span>El archivo original se mantiene intacto.</span><button class="primary-button" type="submit" disabled>Recortar video</button></div>
+            </form>
+
+            <form class="tool-form is-hidden" data-tool-form="trim_audio" novalidate>
+              <div class="workflow">
+                <div class="workflow-column">
+                  <h2 class="step-heading"><span class="step-number">1</span><span>Vista previa del audio</span></h2>
+                  <div class="drop-area compact-drop" data-drop-zone="trim_audio">
+                    <span class="upload-icon" aria-hidden="true"><svg class="icon" viewBox="0 0 24 24"><path d="M12 16V4m-5 5 5-5 5 5M4 16v4h16v-4"/></svg></span>
+                    <strong>Selecciona un archivo de audio</strong><p>MP3, WAV o M4A · Un archivo por recorte</p>
+                    <input class="visually-hidden file-input" id="trim-audio-file" type="file" accept=".mp3,.wav,.m4a,audio/mpeg,audio/wav,audio/mp4" tabindex="-1" aria-label="Seleccionar un archivo MP3, WAV o M4A para recortar" aria-describedby="trim-audio-file-hint trim-audio-error">
+                    <button class="choose-button" type="button" data-choose="trim_audio">Seleccionar archivo</button>
+                  </div>
+                  <p class="field-hint" id="trim-audio-file-hint">MP3, WAV o M4A · Hasta 5 GiB por archivo. Puedes escribir los tiempos si la vista previa no está disponible.</p>
+                  <ul class="file-list single-file-list" id="trim_audio-list" aria-label="Archivo de audio seleccionado"></ul>
+                  <div class="audio-wrap is-hidden" id="trim-audio-preview-wrap">
+                    <audio id="trim-audio-preview" controls preload="metadata" aria-label="Vista previa del audio seleccionado"></audio>
+                    <p class="field-hint preview-warning is-hidden" id="trim-audio-preview-warning" role="status">No se pudo cargar la vista previa. Introduce los tiempos manualmente.</p>
+                  </div>
+                </div>
+                <div class="workflow-column options-column">
+                  <h2 class="step-heading"><span class="step-number">2</span><span>Define el fragmento</span></h2>
+                  <div class="fields two-columns time-fields">
+                    <div class="field-group"><label for="trim-audio-start">Inicio del fragmento</label><input id="trim-audio-start" name="start" type="text" value="0" inputmode="decimal" autocomplete="off" aria-describedby="trim-audio-time-hint trim-audio-error"></div>
+                    <div class="field-group"><label for="trim-audio-end">Fin del fragmento</label><input id="trim-audio-end" name="end" type="text" value="" inputmode="decimal" autocomplete="off" aria-describedby="trim-audio-time-hint trim-audio-error"></div>
+                  </div>
+                  <div class="range-group">
+                    <label for="trim-audio-start-range">Ajustar inicio <span data-time-label="start">0 s</span></label><input id="trim-audio-start-range" data-time-range="start" type="range" min="0" max="0" step="0.01" value="0" disabled aria-label="Ajustar punto de inicio del audio">
+                    <label for="trim-audio-end-range">Ajustar fin <span data-time-label="end">Sin duración</span></label><input id="trim-audio-end-range" data-time-range="end" type="range" min="0" max="0" step="0.01" value="0" disabled aria-label="Ajustar punto de fin del audio">
+                  </div>
+                  <p class="field-hint" id="trim-audio-time-hint">Usa segundos o HH:MM:SS.mmm. La salida será audio MP3 VBR.</p>
+                  <button class="secondary-button" type="button" data-play-selection disabled>Reproducir selección</button>
+                  <div class="choice-card empty-state"><span class="format-badge">MP3</span><div><h3>Formato de salida</h3><p>Audio MP3 VBR · Recodificación del fragmento elegido.</p></div></div>
+                </div>
+              </div>
+              <p class="form-feedback" id="trim-audio-error" role="status" aria-live="polite"></p>
+              <div class="form-bottom"><span>El archivo original se mantiene intacto.</span><button class="primary-button" type="submit" disabled>Recortar audio MP3</button></div>
+            </form>
+
+            <form class="tool-form is-hidden" data-tool-form="transcribe" novalidate>
+              <div class="workflow">
+                <div class="workflow-column transcribe-source">
+                  <h2 class="step-heading"><span class="step-number">1</span><span>Selecciona un audio</span></h2>
+                  <div class="drop-area transcribe-drop" data-drop-zone="transcribe">
+                    <div class="transcribe-empty">
+                      <span class="upload-icon" aria-hidden="true"><svg class="icon" viewBox="0 0 24 24"><path d="M12 16V4m-5 5 5-5 5 5M4 16v4h16v-4"/></svg></span>
+                      <strong>Arrastra un MP3 aquí</strong>
+                      <p>MP3 · Un archivo por transcripción</p>
+                      <button class="choose-button" type="button" data-choose="transcribe">Seleccionar archivo</button>
+                    </div>
+                    <input class="visually-hidden file-input" id="transcribe-file" type="file" accept=".mp3,audio/mpeg" tabindex="-1" aria-label="Seleccionar un archivo MP3 para transcribir" aria-describedby="transcribe-file-hint transcribe-error">
+                    <ul class="file-list single-file-list" id="transcribe-list" aria-label="Audio seleccionado"></ul>
+                    <div class="transcribe-player">
+                      <audio id="transcribe-audio" preload="metadata"></audio>
+                      <button class="player-toggle" id="transcribe-play" type="button" aria-label="Reproducir" disabled><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path id="transcribe-play-icon" d="m8 5 11 7-11 7Z"/></svg></button>
+                      <span id="transcribe-time">00:00</span>
+                      <input id="transcribe-range" data-transcript-control type="range" min="0" max="0" step="0.1" value="0" aria-label="Posición del audio" disabled>
+                      <span id="transcribe-duration">00:00</span>
+                    </div>
+                    <p class="transcribe-replace">Arrastra otro MP3 para reemplazarlo</p>
+                  </div>
+                  <p class="field-hint" id="transcribe-file-hint">MP3 · Hasta 5 GiB por archivo.</p>
+                </div>
+                <div class="workflow-column options-column">
+                  <h2 class="step-heading"><span class="step-number">2</span><span>Configura la transcripción</span></h2>
+                  <div class="fields two-columns">
+                    <div class="field-group"><label for="transcribe-model-select">Modelo</label><select id="transcribe-model-select" name="model" aria-describedby="transcribe-model-note transcribe-error"><option value="small">Small</option><option value="base">Base</option><option value="turbo">Turbo</option></select></div>
+                    <div class="field-group"><label for="transcribe-language-select">Idioma</label><select id="transcribe-language-select" name="language" aria-describedby="transcribe-error"><option value="es">Español</option><option value="auto">Detectar idioma</option><option value="en">Inglés</option><option value="pt">Portugués</option></select></div>
+                  </div>
+                  <p class="field-hint" id="transcribe-model-note">Equilibrado. Es la opción por defecto.</p>
+                  <div class="choice-card">
+                    <h3>Opciones</h3>
+                    <label class="check-field"><input name="skip_silence" type="checkbox" checked>Omitir silencios largos</label>
+                  </div>
+                  <div class="result-row device-row"><span>Procesador</span><b><span class="dot" aria-hidden="true"></span><span id="transcribe-device">GPU</span></b></div>
+                </div>
+              </div>
+              <section class="transcript-section" id="transcribe-section" aria-labelledby="transcribe-section-title" hidden>
+                <div class="transcript-heading"><div><h2 id="transcribe-section-title">Transcripción</h2><p class="transcript-count" id="transcribe-count"></p></div></div>
+                <div class="transcript-toolbar">
+                  <div class="search-wrap"><input id="transcribe-search" data-transcript-control type="search" placeholder="Buscar en la transcripción" aria-label="Buscar en la transcripción"></div>
+                  <span class="search-count" id="transcribe-search-count" aria-live="polite"></span>
+                  <label class="check-field"><input id="transcribe-show-times" data-transcript-control type="checkbox" checked>Marcas de tiempo</label>
+                </div>
+                <div class="transcript" id="transcribe-text" tabindex="0" aria-label="Transcripción"></div>
+                <p class="processing-line" id="transcribe-pending">Transcribiendo el siguiente fragmento…</p>
+              </section>
+              <p class="form-feedback" id="transcribe-error" role="status" aria-live="polite"></p>
+              <div class="form-bottom"><span>El archivo original se mantiene intacto.</span><div class="form-actions"><button class="secondary-button" id="transcribe-use-cpu" type="button" hidden>Usar CPU</button><button class="secondary-button" id="transcribe-cancel" type="button" hidden>Cancelar</button><button class="primary-button" type="submit" disabled>Transcribir audio</button></div></div>
+            </form>
+          </div>
+        </section>
+
+        <aside class="result-rail" aria-label="Estado del resultado">
+          <section class="panel result-panel" aria-labelledby="result-title">
+            <div class="result-panel-heading"><h2 id="result-title">Resultado</h2><span class="format-badge" id="result-badge" aria-hidden="true">—</span></div>
+            <div class="result-file" id="result-file" aria-live="polite">
+              <strong id="result-name">Sin resultado</strong>
+              <small id="result-meta">Completa una herramienta para ver el archivo.</small>
+            </div>
+            <div class="divider"></div>
+            <div class="progress-block" id="job-progress" hidden>
+              <div class="progress-label"><span id="job-progress-label">Procesando</span><b id="job-progress-value">0 %</b></div>
+              <div class="progress-track" id="job-progress-bar" role="progressbar" aria-label="Progreso del trabajo" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><div class="progress-fill" id="job-progress-fill"></div></div>
+              <p class="progress-note" id="job-progress-note"></p>
+            </div>
+            <div class="result-row"><span>Formato</span><b id="result-format">—</b></div>
+            <div class="result-row"><span id="result-detail-label">Estado</span><b id="result-detail">Esperando archivos</b></div>
+            <div id="transcribe-details" hidden>
+              <div class="result-row"><span>Idioma</span><b id="transcribe-language">—</b></div>
+              <div class="result-row"><span>Modelo</span><b id="transcribe-model">—</b></div>
+              <div class="result-row"><span>Procesado en</span><b id="transcribe-elapsed">—</b></div>
+            </div>
+            <p class="result-note" id="result-note">El resultado se conservará temporalmente durante una hora.</p>
+            <a class="download-link is-hidden" id="download-link" href="#">Descargar archivo</a>
+            <div class="result-actions" id="transcribe-actions" hidden>
+              <a class="download-link" id="transcribe-download-txt" href="#" download>Descargar TXT</a>
+              <a class="secondary-button" id="transcribe-download-srt" href="#" download>Descargar SRT</a>
+              <button class="secondary-button" id="transcribe-copy" type="button">Copiar texto</button>
+            </div>
+            <div class="save-block" id="library-save" hidden>
+              <form id="library-save-form" novalidate>
+                <h3>Guardar en catálogo</h3>
+                <div class="field-group">
+                  <label for="library-save-catalog">Catálogo</label>
+                  <select id="library-save-catalog"></select>
+                  <input id="library-save-name" type="text" maxlength="40" placeholder="Nombre del catálogo" aria-label="Nombre del catálogo nuevo" autocomplete="off" hidden>
+                </div>
+                <button class="primary-button" id="library-save-submit" type="submit">Guardar</button>
+                <p class="form-feedback" id="library-save-error" role="status" aria-live="polite"></p>
+                <p class="save-note">Si no la guardas, se borrará en una hora.</p>
+              </form>
+              <div id="library-save-done" hidden>
+                <p class="save-done" id="library-save-label"></p>
+                <button class="secondary-button" id="library-save-open" type="button">Abrir catálogo</button>
+              </div>
+            </div>
+          </section>
+          <p class="global-status" id="global-status" role="status" aria-live="polite"></p>
+        </aside>
+      </div>
+      <section class="panel library-view" id="library-view" aria-label="Biblioteca de transcripciones" hidden></section>
+      <audio id="library-audio" preload="metadata"></audio>
+      <div class="library-menu" id="library-menu" role="menu" popover="auto"></div>
+      <div class="icon-popover" id="library-icon-popover" role="dialog" aria-label="Elegir ícono" popover="auto"></div>
+      <dialog class="library-dialog" id="library-confirm" aria-labelledby="library-confirm-title" aria-describedby="library-confirm-text">
+        <form method="dialog">
+          <h2 id="library-confirm-title"></h2>
+          <p id="library-confirm-text"></p>
+          <div class="new-actions">
+            <button class="text-button" value="cancel" autofocus>Cancelar</button>
+            <button class="danger-button" value="confirm">Eliminar</button>
+          </div>
+        </form>
+      </dialog>
+    </main>
+  </div>
+  <script type="module" src="/static/src/app.js"></script>
+</body>
+</html>
