@@ -3,6 +3,7 @@ from __future__ import annotations
 from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass, field
 import logging
 import math
@@ -18,6 +19,17 @@ from pydantic import BaseModel, ConfigDict
 
 
 logger = logging.getLogger(__name__)
+
+JOB_CANCELLED_MESSAGE = "Trabajo cancelado."
+_cancel_registrar: ContextVar[Callable[[Callable[[], None]], None] | None] = ContextVar(
+    "job_cancel_registrar", default=None
+)
+
+
+def register_job_cancel(callback: Callable[[], None]) -> None:
+    registrar = _cancel_registrar.get()
+    if registrar is not None:
+        registrar(callback)
 
 
 class JobView(BaseModel):
@@ -62,8 +74,8 @@ class CodedProcessingError(ProcessingError):
 
 
 class JobCancelledError(CodedProcessingError):
-    def __init__(self) -> None:
-        super().__init__("Transcripción cancelada.", "cancelled")
+    def __init__(self, message: str = "Transcripción cancelada.") -> None:
+        super().__init__(message, "cancelled")
 
 
 @dataclass(frozen=True)
@@ -193,6 +205,13 @@ class JobManager:
         """Whether the single processing slot is reserved or running."""
         with self._lock:
             return self._active_job_id is not None
+
+    def active_view(self) -> dict[str, object] | None:
+        with self._lock:
+            job = self._jobs.get(self._active_job_id or "")
+            if job is None or not job._started:
+                return None
+            return self.view(job.id)
 
     def start(self, job_id: str, run: Processor) -> None:
         if not callable(run):
@@ -374,7 +393,13 @@ class JobManager:
             destination = job.directory
 
         try:
-            result = run(destination)
+            token = _cancel_registrar.set(
+                lambda callback: self.set_cancel_callback(job_id, callback)
+            )
+            try:
+                result = run(destination)
+            finally:
+                _cancel_registrar.reset(token)
             if not isinstance(result, Result):
                 raise TypeError("El procesador no devolvió un Result válido.")
             if not result.path.is_file():

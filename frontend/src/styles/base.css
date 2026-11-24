@@ -264,6 +264,7 @@ html[data-theme="cafe"] .transcript mark { color: #1b120d; }
 .progress-track { height: 8px; overflow: hidden; border-radius: 4px; background: var(--surface-selected); }
 .progress-fill { width: 0; height: 100%; border-radius: 4px; background: var(--accent); transition: width .25s ease; }
 .progress-note { margin: 9px 0 0; color: var(--subtle); font-size: 12px; line-height: 1.5; font-variant-numeric: tabular-nums; }
+.progress-cancel { width: 100%; margin-top: 10px; }
 .result-actions { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px; margin-top: 16px; }
 .result-actions .download-link { grid-column: 1 / -1; margin-top: 0; }
 .result-actions .secondary-button { display: inline-flex; align-items: center; justify-content: center; width: 100%; margin-top: 0; padding-inline: 8px; text-decoration: none; }

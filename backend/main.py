@@ -16,6 +16,8 @@ from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import ValidationError
+from starlette.datastructures import MutableHeaders
+from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from .core.config import (
     MAX_AUDIO_BYTES,
@@ -123,6 +125,11 @@ def _extension(filename: str | None) -> str:
     return Path(basename).suffix.casefold()
 
 
+async def _ensure_client_connected(request: Request) -> None:
+    if await request.is_disconnected():
+        raise HTTPException(status_code=499, detail="La carga se canceló.")
+
+
 def _validate_uploads(tool: str, files: list[UploadFile], settings: Settings) -> None:
     if not files:
         raise HTTPException(status_code=422, detail="Selecciona al menos un archivo.")
@@ -225,6 +232,62 @@ def _require_local_json(request: Request) -> None:
         raise HTTPException(status_code=415, detail="La solicitud debe ser JSON.")
 
 
+def _content_length_rejection(raw_length: str | None) -> JSONResponse | None:
+    if raw_length is None:
+        return JSONResponse(
+            status_code=411,
+            content={"detail": "La carga debe incluir Content-Length."},
+        )
+    if _CONTENT_LENGTH_RE.fullmatch(raw_length) is None:
+        return JSONResponse(
+            status_code=400,
+            content={"detail": "Content-Length no es válido."},
+        )
+    try:
+        content_length = int(raw_length)
+    except ValueError:
+        return JSONResponse(
+            status_code=400,
+            content={"detail": "Content-Length no es válido."},
+        )
+    if content_length > _MAX_REQUEST_BYTES:
+        return JSONResponse(
+            status_code=413,
+            content={"detail": "La carga supera el tamaño máximo permitido."},
+        )
+    return None
+
+
+class UploadGuardMiddleware:
+    def __init__(self, app: ASGIApp) -> None:
+        self.app = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+
+        request = Request(scope)
+        path = request.url.path
+        if request.method == "POST" and path == "/api/jobs":
+            rejection = _content_length_rejection(request.headers.get("content-length"))
+            if rejection is not None:
+                await rejection(scope, receive, send)
+                return
+
+        if path != "/" and not path.startswith("/static/"):
+            await self.app(scope, receive, send)
+            return
+
+        async def send_with_cache_policy(message: Message) -> None:
+            if message["type"] == "http.response.start":
+                message.setdefault("headers", [])
+                MutableHeaders(scope=message)["Cache-Control"] = "no-cache"
+            await send(message)
+
+        await self.app(scope, receive, send_with_cache_policy)
+
+
 def create_app(settings: Settings | None = None) -> FastAPI:
     limits = settings or Settings()
     frontend_dir = Path(__file__).resolve().parents[1] / "frontend"
@@ -281,36 +344,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.upload_spool_dir = upload_spool_dir
     app.include_router(library_router)
 
-    @app.middleware("http")
-    async def validate_content_length(request: Request, call_next):
-        if request.method == "POST" and request.url.path == "/api/jobs":
-            raw_length = request.headers.get("content-length")
-            if raw_length is None:
-                return JSONResponse(
-                    status_code=411,
-                    content={"detail": "La carga debe incluir Content-Length."},
-                )
-            if _CONTENT_LENGTH_RE.fullmatch(raw_length) is None:
-                return JSONResponse(
-                    status_code=400,
-                    content={"detail": "Content-Length no es válido."},
-                )
-            try:
-                content_length = int(raw_length)
-            except ValueError:
-                return JSONResponse(
-                    status_code=400,
-                    content={"detail": "Content-Length no es válido."},
-                )
-            if content_length > _MAX_REQUEST_BYTES:
-                return JSONResponse(
-                    status_code=413,
-                    content={"detail": "La carga supera el tamaño máximo permitido."},
-                )
-        response = await call_next(request)
-        if request.url.path == "/" or request.url.path.startswith("/static/"):
-            response.headers["Cache-Control"] = "no-cache"
-        return response
+    app.add_middleware(UploadGuardMiddleware)
 
     @app.post("/api/jobs", status_code=202)
     async def submit_job(
@@ -364,6 +398,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                         chunk = await upload.read(_CHUNK_SIZE)
                         if not chunk:
                             break
+                        await _ensure_client_connected(request)
                         file_bytes += len(chunk)
                         total_bytes += len(chunk)
                         if file_bytes > per_file_limit or total_bytes > batch_limit:
@@ -433,6 +468,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                     on_progress=report_progress,
                 )
 
+            await _ensure_client_connected(request)
             manager.start(job.id, run)
             started = True
             return {"id": job.id, "status": "processing"}
@@ -595,6 +631,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             raise
         return {"id": job.id, "status": "processing"}
 
+    @app.get("/api/jobs/active", dependencies=[Depends(_require_same_origin)])
+    async def active_job(request: Request) -> dict[str, dict[str, object] | None]:
+        manager: JobManager = request.app.state.manager
+        return {"job": manager.active_view()}
+
     @app.get("/api/jobs/{job_id}", response_model=JobView)
     async def get_job(job_id: str, request: Request) -> dict[str, object]:
         manager: JobManager = request.app.state.manager
@@ -643,10 +684,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     async def cancel_job(job_id: str, request: Request) -> dict[str, str]:
         manager: JobManager = request.app.state.manager
         try:
-            if manager.view(job_id)["tool"] != "transcribe":
-                raise HTTPException(
-                    status_code=409, detail="Este trabajo no se puede cancelar."
-                )
             await run_in_threadpool(manager.cancel, job_id)
         except UnknownJobError as exc:
             raise HTTPException(status_code=404, detail=str(exc)) from exc
