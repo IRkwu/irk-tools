@@ -30,6 +30,7 @@ from .core.jobs import (
     JobManager,
     MissingExecutableError,
     NotReadyError,
+    ProcessingError,
     UnknownJobError,
 )
 from .library.store import Library, LibraryError
@@ -45,6 +46,8 @@ from .shared.local_files import (
     PreviewTool,
     regular_file_stat,
 )
+from .shared.ffmpeg import _find_executable, _validate_audio_source
+from .shared.waveform import WaveformRunner
 from .tools.mp4_to_mp3.schemas import AudioOptions
 from .tools.images.schemas import ImageOptions
 from .core.jobs import JobView
@@ -243,6 +246,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 )
                 app.state.manager = manager
                 app.state.file_picker = NativeFilePicker()
+                app.state.waveforms = WaveformRunner()
                 try:
                     app.state.library = Library(limits.library_dir)
                 except (LibraryError, sqlite3.Error, OSError):
@@ -252,6 +256,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             finally:
                 try:
                     try:
+                        if app.state.waveforms is not None:
+                            app.state.waveforms.close()
                         if app.state.file_picker is not None:
                             app.state.file_picker.close()
                     finally:
@@ -260,6 +266,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 finally:
                     app.state.manager = None
                     app.state.file_picker = None
+                    app.state.waveforms = None
                     app.state.library = None
                     tempfile.tempdir = previous_tempdir
 
@@ -268,6 +275,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.manager = None
     app.state.library = None
     app.state.file_picker = None
+    app.state.waveforms = None
     app.state.local_selections = LocalSelections()
     app.state.preview_streams = PreviewStreams()
     app.state.upload_spool_dir = upload_spool_dir
@@ -499,6 +507,40 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             media_type=media_type,
             headers={"Cache-Control": "no-store"},
         )
+
+    @app.get(
+        "/api/local-files/trim_audio/{token}/waveform",
+        dependencies=[Depends(_require_same_origin)],
+    )
+    async def local_waveform(token: str, request: Request) -> dict[str, list[float]]:
+        source = request.app.state.local_selections.resolve("trim_audio", token)
+        if source is None:
+            raise HTTPException(status_code=404, detail=_MISSING_SELECTION)
+        runner: WaveformRunner = request.app.state.waveforms
+
+        def build() -> list[float]:
+            ffprobe = _find_executable("ffprobe")
+            ffmpeg = _find_executable("ffmpeg")
+            source_path, _name, _metadata, duration, demuxer = _validate_audio_source(
+                source, source.name, limits, ffprobe
+            )
+            return runner.peaks(
+                ffmpeg,
+                source_path,
+                demuxer,
+                duration,
+                limits.process_timeout_seconds,
+            )
+
+        try:
+            peaks = await run_in_threadpool(build)
+        except MissingExecutableError as exc:
+            raise HTTPException(status_code=503, detail=str(exc)) from exc
+        except ProcessingError as exc:
+            raise HTTPException(
+                status_code=422, detail="No se pudo generar la onda."
+            ) from exc
+        return {"peaks": peaks}
 
     @app.post(
         "/api/jobs/local",
