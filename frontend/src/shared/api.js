@@ -89,8 +89,12 @@ export function localPreviewUrl(tool, token) {
   return `/api/local-files/${encodeURIComponent(tool)}/${encodeURIComponent(token)}/preview`;
 }
 
-export function fetchLocalWaveform(token, signal) {
-  return requestJSON(`/api/local-files/trim_audio/${encodeURIComponent(token)}/waveform`, { method: 'GET' }, signal);
+export function fetchLocalWaveform(tool, token, signal) {
+  return requestJSON(`/api/local-files/${encodeURIComponent(tool)}/${encodeURIComponent(token)}/waveform`, { method: 'GET' }, signal);
+}
+
+export function fetchTranscribeHardware(signal) {
+  return requestJSON('/api/transcribe/hardware', { method: 'GET' }, signal);
 }
 
 export function fetchLocalInfo(tool, token, signal) {

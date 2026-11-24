@@ -1,13 +1,11 @@
 import { transcriptAudioUrl } from './library-api.js';
 import { el } from '../../shared/dom.js';
-import { activeEntry, buildTimeline } from './library-logic.js';
+import { activeEntry, buildTimeline, followRow } from '../../shared/karaoke.js';
 import { clock } from '../../shared/time.js';
 
 const PLAY_PATH = 'm8 5 11 7-11 7Z';
 const PAUSE_PATH = 'M8 5v14M16 5v14';
 const MANUAL_SCROLL_HOLD_MS = 4000;
-const FOLLOW_OFFSET_PX = 24;
-const FOLLOW_BOTTOM_MARGIN_PX = 40;
 const WORD_RENDER_MARGIN = '400px 0px';
 
 export function createReaderPlayer(audio) {
@@ -41,11 +39,7 @@ export function createReaderPlayer(audio) {
 
   function follow(row) {
     if (performance.now() < view.followPausedUntil) return;
-    const boxRect = view.box.getBoundingClientRect();
-    const rowRect = row.getBoundingClientRect();
-    if (rowRect.top >= boxRect.top && rowRect.bottom <= boxRect.bottom - FOLLOW_BOTTOM_MARGIN_PX) return;
-    const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    view.box.scrollTo({ top: view.box.scrollTop + rowRect.top - boxRect.top - FOLLOW_OFFSET_PX, behavior: reduced ? 'auto' : 'smooth' });
+    followRow(view.box, row);
   }
 
   function sync() {

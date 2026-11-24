@@ -42,6 +42,7 @@ from .tools.trim_audio.service import trim_audio
 from .tools.trim_video.service import trim_video
 from .shared.local_files import (
     LocalTool,
+    WaveformTool,
     LocalJobRequest,
     LocalPickRequest,
     PreviewResponse,
@@ -50,6 +51,7 @@ from .shared.local_files import (
     regular_file_stat,
 )
 from .shared.ffmpeg import _find_executable, _validate_audio_source, probe_media
+from .shared.hardware import detect_hardware
 from .shared.media_info import summarize_media
 from .shared.waveform import WaveformRunner
 from .tools.mp4_to_mp3.schemas import AudioOptions
@@ -83,11 +85,13 @@ _LOCAL_EXTENSIONS = {
     "audio": _VIDEO_EXTENSIONS,
     "trim": _VIDEO_EXTENSIONS,
     "trim_audio": _AUDIO_EXTENSIONS,
+    "transcribe": _TRANSCRIBE_EXTENSIONS,
 }
 _LOCAL_EXTENSION_ERRORS = {
     "audio": "Usa un archivo con extensión MP4.",
     "trim": "Usa un archivo con extensión MP4.",
     "trim_audio": "Usa un archivo MP3, WAV o M4A.",
+    "transcribe": "Usa un archivo MP3.",
 }
 _PREVIEW_MEDIA_TYPES = {
     ".mp4": "video/mp4",
@@ -342,11 +346,33 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.file_picker = None
     app.state.waveforms = None
     app.state.local_selections = LocalSelections()
+    app.state.hardware = None
     app.state.preview_streams = PreviewStreams()
     app.state.upload_spool_dir = upload_spool_dir
     app.include_router(library_router)
 
     app.add_middleware(UploadGuardMiddleware)
+
+    def run_transcription(
+        job_id: str,
+        source: Path,
+        original_name: str,
+        options,
+        destination: Path,
+    ):
+        manager: JobManager = app.state.manager
+        return transcribe_audio(
+            source,
+            original_name,
+            options,
+            destination,
+            limits,
+            on_progress=lambda value: manager.update_progress(job_id, value),
+            on_segment=lambda segment: manager.append_segment(job_id, segment),
+            register_cancel=lambda callback: manager.set_cancel_callback(
+                job_id, callback
+            ),
+        )
 
     @app.post("/api/jobs", status_code=202)
     async def submit_job(
@@ -445,21 +471,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                         on_progress=report_progress,
                     )
                 if tool == "transcribe":
-                    return transcribe_audio(
-                        source,
-                        original_name,
-                        worker_options,
-                        destination,
-                        limits,
-                        on_progress=lambda value: manager.update_progress(
-                            job.id, value
-                        ),
-                        on_segment=lambda segment: manager.append_segment(
-                            job.id, segment
-                        ),
-                        register_cancel=lambda callback: manager.set_cancel_callback(
-                            job.id, callback
-                        ),
+                    return run_transcription(
+                        job.id, source, original_name, worker_options, destination
                     )
                 return trim_video(
                     source,
@@ -489,6 +502,15 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         finally:
             await _close_uploads(files)
 
+    @app.get("/api/transcribe/hardware", dependencies=[Depends(_require_same_origin)])
+    async def transcribe_hardware(request: Request) -> dict[str, object]:
+        if request.app.state.hardware is not None:
+            return request.app.state.hardware
+        detected = await run_in_threadpool(detect_hardware)
+        if detected["gpu"] is not None:
+            request.app.state.hardware = detected
+        return detected
+
     @app.post("/api/local-files/pick", dependencies=[Depends(_require_local_json)])
     async def pick_local_file(
         payload: LocalPickRequest, request: Request
@@ -514,7 +536,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         except OSError as exc:
             raise HTTPException(status_code=422, detail="No se pudo leer el archivo.") from exc
         size_limit = (
-            limits.max_audio_bytes if payload.tool == "trim_audio" else limits.max_video_bytes
+            limits.max_audio_bytes
+            if payload.tool in {"trim_audio", "transcribe"}
+            else limits.max_video_bytes
         )
         if size > size_limit:
             raise HTTPException(status_code=413, detail="El archivo supera el tamaño permitido.")
@@ -569,11 +593,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         return summarize_media(metadata)
 
     @app.get(
-        "/api/local-files/trim_audio/{token}/waveform",
+        "/api/local-files/{tool}/{token}/waveform",
         dependencies=[Depends(_require_same_origin)],
     )
-    async def local_waveform(token: str, request: Request) -> dict[str, list[float]]:
-        source = request.app.state.local_selections.resolve("trim_audio", token)
+    async def local_waveform(
+        tool: WaveformTool, token: str, request: Request
+    ) -> dict[str, list[float]]:
+        source = request.app.state.local_selections.resolve(tool, token)
         if source is None:
             raise HTTPException(status_code=404, detail=_MISSING_SELECTION)
         runner: WaveformRunner = request.app.state.waveforms
@@ -618,6 +644,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             _require_video_executables()
         except MissingExecutableError as exc:
             raise HTTPException(status_code=503, detail=str(exc)) from exc
+        if payload.tool == "transcribe" and not whisper_available():
+            raise HTTPException(status_code=503, detail=MISSING_WHISPER_MESSAGE)
         manager: JobManager = request.app.state.manager
         try:
             job = manager.reserve(payload.tool)
@@ -629,12 +657,16 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 "audio": extract_audio,
                 "trim": trim_video,
                 "trim_audio": trim_audio,
-            }[payload.tool]
+            }.get(payload.tool)
 
             def report_progress(value: float, detail: str | None = None) -> None:
                 manager.update_progress(job.id, value, detail)
 
             def run(destination: Path):
+                if payload.tool == "transcribe":
+                    return run_transcription(
+                        job.id, source, source.name, worker_options, destination
+                    )
                 return processor(
                     source,
                     source.name,

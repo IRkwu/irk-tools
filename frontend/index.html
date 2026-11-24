@@ -302,40 +302,56 @@
 
             <form class="tool-form is-hidden" data-tool-form="transcribe" novalidate>
               <div class="workflow">
-                <div class="workflow-column transcribe-source">
+                <div class="workflow-column">
                   <h2 class="step-heading"><span class="step-number">1</span><span>Selecciona un audio</span></h2>
-                  <div class="drop-area transcribe-drop" data-drop-zone="transcribe">
-                    <div class="transcribe-empty">
+                  <div class="drop-area compact-drop trim-drop transcribe-drop" data-drop-zone="transcribe">
+                    <div class="trim-empty">
                       <span class="upload-icon" aria-hidden="true"><svg class="icon" viewBox="0 0 24 24"><path d="M12 16V4m-5 5 5-5 5 5M4 16v4h16v-4"/></svg></span>
-                      <strong>Arrastra un MP3 aquí</strong>
-                      <p>MP3 · Un archivo por transcripción</p>
+                      <strong>Arrastra un MP3 aquí</strong><p>MP3 · Un archivo por transcripción</p>
                       <button class="choose-button" type="button" data-choose="transcribe">Seleccionar archivo</button>
                     </div>
                     <input class="visually-hidden file-input" id="transcribe-file" type="file" accept=".mp3,audio/mpeg" tabindex="-1" aria-label="Seleccionar un archivo MP3 para transcribir" aria-describedby="transcribe-file-hint transcribe-error">
-                    <ul class="file-list single-file-list" id="transcribe-list" aria-label="Audio seleccionado"></ul>
-                    <div class="transcribe-player">
-                      <audio id="transcribe-audio" preload="metadata"></audio>
-                      <button class="player-toggle" id="transcribe-play" type="button" aria-label="Reproducir" disabled><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path id="transcribe-play-icon" d="m8 5 11 7-11 7Z"/></svg></button>
-                      <span id="transcribe-time">00:00</span>
-                      <input id="transcribe-range" data-transcript-control type="range" min="0" max="0" step="0.1" value="0" aria-label="Posición del audio" disabled>
-                      <span id="transcribe-duration">00:00</span>
+                    <div class="trim-file-row">
+                      <ul class="file-list single-file-list" id="transcribe-list" aria-label="Audio seleccionado"></ul>
+                      <button class="text-button trim-replace" type="button" data-choose="transcribe">Cambiar</button>
                     </div>
-                    <p class="transcribe-replace">Arrastra otro MP3 para reemplazarlo</p>
+                    <div class="transcribe-player" data-media-player>
+                      <audio id="transcribe-audio" preload="metadata"></audio>
+                      <div class="transcribe-wave" id="transcribe-wave" role="slider" tabindex="0" aria-label="Posición del audio" aria-valuemin="0" aria-valuemax="0" aria-valuenow="0" hidden>
+                        <canvas aria-hidden="true"></canvas>
+                        <div class="trim-playhead" data-wave-playhead></div>
+                      </div>
+                      <div class="trim-ruler transcribe-ruler" id="transcribe-ruler" aria-hidden="true" hidden></div>
+                      <div class="trim-transport">
+                        <button class="trim-play" id="transcribe-play" type="button" aria-label="Reproducir" disabled><svg class="icon icon-solid" viewBox="0 0 24 24" aria-hidden="true"><path id="transcribe-play-icon" d="m8 5 11 7-11 7Z"/></svg></button>
+                        <span class="trim-clock" id="transcribe-clock">00:00 / 00:00</span>
+                        <input class="media-seek" id="transcribe-range" data-transcript-control type="range" min="0" max="0" step="0.1" value="0" aria-label="Posición del audio" disabled>
+                        <button class="trim-icon-button" type="button" data-trim-mute aria-label="Silenciar" aria-pressed="false"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9ZM16 9a4 4 0 0 1 0 6M18.5 6.5a8 8 0 0 1 0 11"/></svg></button>
+                        <input class="trim-volume" data-transcript-control data-trim-volume type="range" min="0" max="100" value="80" aria-label="Volumen">
+                      </div>
+                    </div>
                   </div>
                   <p class="field-hint" id="transcribe-file-hint">MP3 · Hasta 5 GiB por archivo.</p>
                 </div>
                 <div class="workflow-column options-column">
                   <h2 class="step-heading"><span class="step-number">2</span><span>Configura la transcripción</span></h2>
-                  <div class="fields two-columns">
-                    <div class="field-group"><label for="transcribe-model-select">Modelo</label><select id="transcribe-model-select" name="model" aria-describedby="transcribe-model-note transcribe-error"><option value="small">Small</option><option value="base">Base</option><option value="turbo">Turbo</option></select></div>
+                  <span class="field-label" id="transcribe-model-label">Modelo</span>
+                  <div class="model-picker" id="transcribe-model-picker">
+                    <input type="hidden" name="model" value="small">
+                    <button class="model-picker-button" type="button" aria-haspopup="listbox" aria-expanded="false" aria-controls="transcribe-model-list" aria-describedby="transcribe-error"></button>
+                    <ul class="model-picker-list" id="transcribe-model-list" role="listbox" tabindex="-1" aria-labelledby="transcribe-model-label" hidden></ul>
+                  </div>
+                  <div class="transcribe-row">
                     <div class="field-group"><label for="transcribe-language-select">Idioma</label><select id="transcribe-language-select" name="language" aria-describedby="transcribe-error"><option value="es">Español</option><option value="auto">Detectar idioma</option><option value="en">Inglés</option><option value="pt">Portugués</option></select></div>
+                    <label class="switch-card"><span class="switch-copy"><strong>Omitir silencios largos</strong><small>Termina antes</small></span><input class="switch-input" name="skip_silence" type="checkbox" role="switch" checked></label>
                   </div>
-                  <p class="field-hint" id="transcribe-model-note">Equilibrado. Es la opción por defecto.</p>
-                  <div class="choice-card">
-                    <h3>Opciones</h3>
-                    <label class="check-field"><input name="skip_silence" type="checkbox" checked>Omitir silencios largos</label>
+                  <div class="device-card">
+                    <span class="device-icon" aria-hidden="true"><svg class="icon" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2"/><path d="M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4"/></svg></span>
+                    <span class="device-copy"><strong id="transcribe-device-name">Detectando procesador…</strong><small><span class="dot" id="transcribe-device-dot" aria-hidden="true"></span><span id="transcribe-device-status"></span></small></span>
+                    <fieldset class="trim-mode device-switch"><legend class="visually-hidden">Procesador</legend><label><input class="visually-hidden" type="radio" name="device" value="gpu" checked><span>GPU</span></label><label><input class="visually-hidden" type="radio" name="device" value="cpu"><span>CPU</span></label></fieldset>
                   </div>
-                  <div class="result-row device-row"><span>Procesador</span><b><span class="dot" aria-hidden="true"></span><span id="transcribe-device">GPU</span></b></div>
+                  <div class="choice-card empty-state"><span class="format-badge">TXT</span><div><h3 data-output-name>Transcripción</h3><p data-output-detail>Texto TXT y subtítulos SRT · El resultado se mostrará abajo.</p></div></div>
+                  <div class="media-stats"><div class="media-stat"><small>Duración</small><b data-stat-duration>—</b></div><div class="media-stat is-accent"><small>Tiempo estimado</small><b data-stat-estimate>—</b></div><div class="media-stat"><small>Procesador</small><b data-stat-device>—</b></div></div>
                 </div>
               </div>
               <section class="transcript-section" id="transcribe-section" aria-labelledby="transcribe-section-title" hidden>

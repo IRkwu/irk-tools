@@ -99,10 +99,6 @@ html[data-theme="cafe"] {
 .reader-text { flex: 1 1 auto; max-height: 470px; min-height: 0; margin-top: 0; }
 .reader-player { flex: none; margin: 0 0 10px; }
 .reader-audio-note { flex: none; margin: 0 0 10px; color: var(--subtle); font-size: 12.5px; }
-.word { margin: -1px -2px; padding: 1px 2px; border-radius: 3px; cursor: pointer; transition: background-color .08s ease, color .08s ease; }
-.word:hover { background: var(--accent-soft); }
-.word.is-current { background: var(--accent); color: #fff; }
-html[data-theme="cafe"] .word.is-current { color: #1b120d; }
 .ask { display: flex; flex: 1 1 auto; flex-direction: column; min-height: 0; }
 .ask-status { display: flex; flex: none; align-items: center; gap: 8px; margin-bottom: 12px; padding: 9px 11px; border-radius: 7px; background: var(--surface-soft); color: var(--muted); font-size: 12.5px; line-height: 1.4; }
 .ask-status .status-dot { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--dash); }
@@ -190,7 +186,7 @@ html[data-theme="cafe"] .danger-button { color: #1b120d; }
 .save-note { margin: 8px 0 0; color: var(--subtle); font-size: 12px; line-height: 1.5; }
 .save-done { color: var(--accent-text); font-size: 13px; font-weight: 620; overflow-wrap: anywhere; }
 @media (prefers-reduced-motion: reduce) {
-  .word, .explorer { transition: none; }
+  .explorer { transition: none; }
 }
 @media (max-width: 1100px) {
   .explorer { --catalogs-width: 178px; --docs-width: 224px; }

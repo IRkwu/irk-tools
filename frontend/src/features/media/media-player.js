@@ -1,23 +1,8 @@
+import { bindVolumeControls } from '../../shared/media-controls.js';
 import { clock } from '../../shared/time.js';
 
 const PLAY_PATH = 'm8 5 11 7-11 7Z';
 const PAUSE_PATH = 'M7 5h4v14H7zM13 5h4v14h-4z';
-
-export function bindVolumeControls(root, media) {
-  const muteButton = root.querySelector('[data-trim-mute]');
-  const volume = root.querySelector('[data-trim-volume]');
-  const fullscreen = root.querySelector('[data-trim-fullscreen]');
-  muteButton.addEventListener('click', () => {
-    media.muted = !media.muted;
-    muteButton.setAttribute('aria-pressed', String(media.muted));
-    muteButton.setAttribute('aria-label', media.muted ? 'Activar sonido' : 'Silenciar');
-  });
-  volume.addEventListener('input', () => {
-    media.volume = Number(volume.value) / 100;
-  });
-  fullscreen?.addEventListener('click', () => media.parentElement.requestFullscreen?.());
-  media.volume = Number(volume.value) / 100;
-}
 
 export function createMediaPlayer({ root, media, onPlayError }) {
   const surface = root.querySelector('[data-trim-surface]');

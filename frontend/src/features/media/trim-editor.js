@@ -1,7 +1,8 @@
 import { clock } from '../../shared/time.js';
 import { parseTime } from './media.js';
-import { captureFrames, loadPeaks } from './trim-media.js';
-import { bindVolumeControls } from './media-player.js';
+import { captureFrames } from './trim-media.js';
+import { loadPeaks } from '../../shared/waveform.js';
+import { bindVolumeControls } from '../../shared/media-controls.js';
 import {
   clampEdge,
   coversWholeFile,
@@ -294,7 +295,7 @@ export function createTrimEditor({ form, media, onSelectionChange, onPlayError }
           draw();
         });
       } else {
-        peaks = await loadPeaks(entry, controller.signal);
+        peaks = await loadPeaks('trim_audio', entry, controller.signal);
       }
     } catch (error) {
       if (error?.name === 'AbortError') return;
