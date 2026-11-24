@@ -1,4 +1,4 @@
-import { APIError, cancelJob, fetchTranscript, pickLocalFile, submitJob, submitLocalJob, waitForJob } from './shared/api.js';
+import { APIError, cancelJob, fetchTranscript, localPreviewUrl, pickLocalFile, submitJob, submitLocalJob, waitForJob } from './shared/api.js';
 import { bindDropZone } from './shared/drop.js';
 import { changesToolOptions, isControlDisabled } from './shared/form-controls.js';
 import { collectImageOptions, formatBytes, updateImageOptionVisibility, validateImageFiles } from './features/images/images.js';
@@ -112,6 +112,7 @@ const libraryView = createLibraryView({
 const librarySave = createLibrarySave({ onOpen: target => showLibrary(target) });
 
 let pickingFile = false;
+const NATIVE_PICKER_TOOLS = new Set(['audio', 'trim', 'trim_audio']);
 
 function isMediaTool(tool) {
   return mediaControllers.has(tool);
@@ -132,7 +133,7 @@ function makeEntry(file, withPreview = false) {
 }
 
 function releaseEntry(entry) {
-  if (entry?.url) URL.revokeObjectURL(entry.url);
+  if (entry?.url?.startsWith('blob:')) URL.revokeObjectURL(entry.url);
 }
 
 function clearResult(tool) {
@@ -474,8 +475,11 @@ async function chooseLocalFile(tool) {
   try {
     const picked = await pickLocalFile(tool);
     if (picked.cancelled || state.activeJob) return;
+    const entry = { ...makeEntry({ name: picked.name, size: picked.size }), localToken: picked.token };
+    if (isMediaTool(tool)) entry.url = localPreviewUrl(tool, picked.token);
     state[tool].files.forEach(releaseEntry);
-    state[tool].files = [{ ...makeEntry({ name: picked.name, size: picked.size }), localToken: picked.token }];
+    state[tool].files = [entry];
+    if (isMediaTool(tool)) resetMedia(tool, entry.url);
     clearResult(tool);
     setError(tool, '');
     renderFileList(tool);
@@ -603,7 +607,7 @@ libraryNav.addEventListener('click', () => showLibrary());
 
 document.querySelectorAll('[data-choose]').forEach(button => {
   button.addEventListener('click', () => {
-    if (button.dataset.choose === 'audio') chooseLocalFile('audio');
+    if (NATIVE_PICKER_TOOLS.has(button.dataset.choose)) chooseLocalFile(button.dataset.choose);
     else forms.get(button.dataset.choose)?.querySelector('.file-input')?.click();
   });
 });

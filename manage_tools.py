@@ -11,6 +11,7 @@ from pathlib import Path
 import subprocess
 import sys
 import time
+from typing import Any
 import uuid
 
 from backend.core.runtime import LockHeldError, exclusive_lock, lock_is_held, runtime_lock_path
@@ -325,6 +326,21 @@ def _close_served_picker() -> None:
         print(f"No se pudo cerrar el selector de archivos: {error}", file=sys.stderr)
 
 
+def _close_served_previews(server: Any) -> None:
+    served_module = sys.modules.get("backend.main")
+    served_app = getattr(served_module, "app", None)
+    streams = getattr(getattr(served_app, "state", None), "preview_streams", None)
+    if streams is None:
+        return
+
+    def abort_client(client: Any) -> None:
+        for connection in list(server.server_state.connections):
+            if connection.client == client:
+                connection.transport.abort()
+
+    streams.close(abort_client)
+
+
 def _run_managed_server(run_id: str) -> int:
     if not valid_run_id(run_id):
         print("Identificador de ejecución no válido.", file=sys.stderr)
@@ -371,7 +387,10 @@ def _run_managed_server(run_id: str) -> int:
         try:
             watch_cooperative_stop()
         finally:
-            _close_served_picker()
+            try:
+                _close_served_previews(server)
+            finally:
+                _close_served_picker()
 
     import threading
 

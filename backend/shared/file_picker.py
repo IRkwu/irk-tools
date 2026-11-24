@@ -11,18 +11,30 @@ import sys
 import tkinter
 from tkinter import filedialog
 
+title, label, *patterns = sys.argv[1:]
 root = tkinter.Tk()
 root.withdraw()
 root.attributes("-topmost", True)
 root.update()
 path = filedialog.askopenfilename(
     parent=root,
-    title="Seleccionar video MP4",
-    filetypes=[("Video MP4", "*.mp4")],
+    title=title,
+    filetypes=[(label, tuple(patterns))],
 ) or ""
 root.destroy()
 sys.stdout.buffer.write(path.encode("utf-8"))
 """
+
+_VIDEO_DIALOG = ("Seleccionar video MP4", "Video MP4", ("*.mp4",))
+_PICKER_DIALOGS = {
+    "audio": _VIDEO_DIALOG,
+    "trim": _VIDEO_DIALOG,
+    "trim_audio": (
+        "Seleccionar audio",
+        "Audio MP3, WAV o M4A",
+        ("*.mp3", "*.wav", "*.m4a"),
+    ),
+}
 
 
 class PickerBusyError(RuntimeError):
@@ -39,7 +51,8 @@ class NativeFilePicker:
         self._process: subprocess.Popen[bytes] | None = None
         self._closed = False
 
-    def pick_mp4(self) -> Path | None:
+    def pick(self, tool: str) -> Path | None:
+        title, label, patterns = _PICKER_DIALOGS[tool]
         with self._lock:
             if self._closed:
                 raise PickerUnavailableError("El selector está cerrado.")
@@ -47,7 +60,7 @@ class NativeFilePicker:
                 raise PickerBusyError("Ya hay un selector abierto.")
             try:
                 process = subprocess.Popen(
-                    [sys.executable, "-I", "-c", _PICKER_SCRIPT],
+                    [sys.executable, "-I", "-c", _PICKER_SCRIPT, title, label, *patterns],
                     stdin=subprocess.DEVNULL,
                     stdout=subprocess.PIPE,
                     stderr=subprocess.DEVNULL,
@@ -77,20 +90,20 @@ class NativeFilePicker:
 class LocalSelections:
     def __init__(self) -> None:
         self._lock = threading.Lock()
-        self._token: str | None = None
-        self._path: Path | None = None
+        self._selections: dict[str, tuple[str, Path]] = {}
 
-    def remember(self, path: Path) -> str:
+    def remember(self, tool: str, path: Path) -> str:
         token = secrets.token_urlsafe(32)
         with self._lock:
-            self._token = token
-            self._path = path
+            self._selections[tool] = (token, path)
         return token
 
-    def resolve(self, token: str) -> Path | None:
+    def resolve(self, tool: str, token: str) -> Path | None:
         with self._lock:
-            if self._token is None or not secrets.compare_digest(
-                self._token.encode("utf-8"), token.encode("utf-8")
-            ):
-                return None
-            return self._path
+            selection = self._selections.get(tool)
+        if selection is None:
+            return None
+        current, path = selection
+        if not secrets.compare_digest(current.encode("utf-8"), token.encode("utf-8")):
+            return None
+        return path

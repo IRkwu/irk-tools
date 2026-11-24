@@ -85,6 +85,10 @@ export function pickLocalFile(tool) {
   });
 }
 
+export function localPreviewUrl(tool, token) {
+  return `/api/local-files/${encodeURIComponent(tool)}/${encodeURIComponent(token)}/preview`;
+}
+
 export async function submitLocalJob(tool, token, options) {
   const data = await requestJSON('/api/jobs/local', {
     method: 'POST',

@@ -37,7 +37,15 @@ from .library.router import router as library_router
 from .tools.mp4_to_mp3.service import extract_audio
 from .tools.trim_audio.service import trim_audio
 from .tools.trim_video.service import trim_video
-from .tools.mp4_to_mp3.schemas import AudioOptions, LocalAudioJobRequest, LocalPickRequest
+from .shared.local_files import (
+    LocalJobRequest,
+    LocalPickRequest,
+    PreviewResponse,
+    PreviewStreams,
+    PreviewTool,
+    regular_file_stat,
+)
+from .tools.mp4_to_mp3.schemas import AudioOptions
 from .tools.images.schemas import ImageOptions
 from .core.jobs import JobView
 from .tools.transcribe.schemas import TranscribeOptions
@@ -64,6 +72,23 @@ _IMAGE_EXTENSIONS = {".png", ".jpg", ".jpeg", ".webp"}
 _VIDEO_EXTENSIONS = {".mp4"}
 _AUDIO_EXTENSIONS = {".mp3", ".wav", ".m4a"}
 _TRANSCRIBE_EXTENSIONS = {".mp3"}
+_LOCAL_EXTENSIONS = {
+    "audio": _VIDEO_EXTENSIONS,
+    "trim": _VIDEO_EXTENSIONS,
+    "trim_audio": _AUDIO_EXTENSIONS,
+}
+_LOCAL_EXTENSION_ERRORS = {
+    "audio": "Usa un archivo con extensión MP4.",
+    "trim": "Usa un archivo con extensión MP4.",
+    "trim_audio": "Usa un archivo MP3, WAV o M4A.",
+}
+_PREVIEW_MEDIA_TYPES = {
+    ".mp4": "video/mp4",
+    ".mp3": "audio/mpeg",
+    ".wav": "audio/wav",
+    ".m4a": "audio/mp4",
+}
+_MISSING_SELECTION = "Vuelve a seleccionar el archivo."
 
 
 def parse_options(
@@ -178,7 +203,7 @@ def _origin_matches_host(origin: str, host: str) -> bool:
         return False
 
 
-def _require_local_json(request: Request) -> None:
+def _require_same_origin(request: Request) -> None:
     host = request.headers.get("host", "")
     if not _is_local_authority(host):
         raise HTTPException(status_code=403, detail="Origen no permitido.")
@@ -188,6 +213,10 @@ def _require_local_json(request: Request) -> None:
     fetch_site = request.headers.get("sec-fetch-site")
     if fetch_site is not None and fetch_site != "same-origin":
         raise HTTPException(status_code=403, detail="Origen no permitido.")
+
+
+def _require_local_json(request: Request) -> None:
+    _require_same_origin(request)
     content_type = request.headers.get("content-type", "").split(";", 1)[0].strip()
     if content_type.casefold() != "application/json":
         raise HTTPException(status_code=415, detail="La solicitud debe ser JSON.")
@@ -240,6 +269,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.library = None
     app.state.file_picker = None
     app.state.local_selections = LocalSelections()
+    app.state.preview_streams = PreviewStreams()
     app.state.upload_spool_dir = upload_spool_dir
     app.include_router(library_router)
 
@@ -415,10 +445,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @app.post("/api/local-files/pick", dependencies=[Depends(_require_local_json)])
     async def pick_local_file(
-        _payload: LocalPickRequest, request: Request
+        payload: LocalPickRequest, request: Request
     ) -> dict[str, object]:
         try:
-            selected = await run_in_threadpool(request.app.state.file_picker.pick_mp4)
+            selected = await run_in_threadpool(
+                request.app.state.file_picker.pick, payload.tool
+            )
         except PickerBusyError as exc:
             raise HTTPException(status_code=409, detail="Ya hay un selector abierto.") from exc
         except PickerUnavailableError as exc:
@@ -427,16 +459,46 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             ) from exc
         if selected is None:
             return {"cancelled": True}
-        if selected.suffix.casefold() not in _VIDEO_EXTENSIONS:
-            raise HTTPException(status_code=422, detail="Usa un archivo con extensión MP4.")
+        if selected.suffix.casefold() not in _LOCAL_EXTENSIONS[payload.tool]:
+            raise HTTPException(
+                status_code=422, detail=_LOCAL_EXTENSION_ERRORS[payload.tool]
+            )
         try:
             size = selected.stat().st_size
         except OSError as exc:
             raise HTTPException(status_code=422, detail="No se pudo leer el archivo.") from exc
-        if size > limits.max_video_bytes:
+        size_limit = (
+            limits.max_audio_bytes if payload.tool == "trim_audio" else limits.max_video_bytes
+        )
+        if size > size_limit:
             raise HTTPException(status_code=413, detail="El archivo supera el tamaño permitido.")
-        token = request.app.state.local_selections.remember(selected)
+        token = request.app.state.local_selections.remember(payload.tool, selected)
         return {"cancelled": False, "token": token, "name": selected.name, "size": size}
+
+    @app.get(
+        "/api/local-files/{tool}/{token}/preview",
+        dependencies=[Depends(_require_same_origin)],
+    )
+    async def preview_local_file(
+        tool: PreviewTool, token: str, request: Request
+    ) -> PreviewResponse:
+        source = request.app.state.local_selections.resolve(tool, token)
+        if source is None:
+            raise HTTPException(status_code=404, detail=_MISSING_SELECTION)
+        source_stat = await run_in_threadpool(regular_file_stat, source)
+        if source_stat is None:
+            raise HTTPException(status_code=404, detail=_MISSING_SELECTION)
+        media_type = _PREVIEW_MEDIA_TYPES.get(source.suffix.casefold())
+        if media_type is None:
+            raise HTTPException(status_code=404, detail=_MISSING_SELECTION)
+        return PreviewResponse(
+            source,
+            streams=request.app.state.preview_streams,
+            missing_detail=_MISSING_SELECTION,
+            stat_result=source_stat,
+            media_type=media_type,
+            headers={"Cache-Control": "no-store"},
+        )
 
     @app.post(
         "/api/jobs/local",
@@ -444,11 +506,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         dependencies=[Depends(_require_local_json)],
     )
     async def submit_local_job(
-        payload: LocalAudioJobRequest, request: Request
+        payload: LocalJobRequest, request: Request
     ) -> dict[str, str]:
-        source = request.app.state.local_selections.resolve(payload.token)
+        source = request.app.state.local_selections.resolve(payload.tool, payload.token)
         if source is None:
-            raise HTTPException(status_code=404, detail="Vuelve a seleccionar el archivo.")
+            raise HTTPException(status_code=404, detail=_MISSING_SELECTION)
+        worker_options = parse_options(payload.tool, json.dumps(payload.options))
         try:
             _require_video_executables()
         except MissingExecutableError as exc:
@@ -460,13 +523,17 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             raise HTTPException(status_code=409, detail=str(exc)) from exc
         started = False
         try:
-            worker_options = payload.options.model_copy(deep=True)
+            processor = {
+                "audio": extract_audio,
+                "trim": trim_video,
+                "trim_audio": trim_audio,
+            }[payload.tool]
 
             def report_progress(value: float, detail: str | None = None) -> None:
                 manager.update_progress(job.id, value, detail)
 
             def run(destination: Path):
-                return extract_audio(
+                return processor(
                     source,
                     source.name,
                     worker_options,
