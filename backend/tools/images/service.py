@@ -1,13 +1,21 @@
 from __future__ import annotations
 
 from pathlib import Path
+import threading
 from typing import Callable, Iterable
 from zipfile import ZIP_DEFLATED, ZipFile
 
 from PIL import Image, ImageOps, UnidentifiedImageError
 
 from ...core.config import Settings
-from ...core.jobs import ProcessingError, Result, safe_output_name
+from ...core.jobs import (
+    JOB_CANCELLED_MESSAGE,
+    JobCancelledError,
+    ProcessingError,
+    Result,
+    register_job_cancel,
+    safe_output_name,
+)
 from .schemas import ImageOptions
 
 
@@ -116,10 +124,14 @@ def process_images(
         safe_output_name(original_name, options.format, used_names)
         for _source, original_name in entries
     ]
+    cancelled = threading.Event()
+    register_job_cancel(cancelled.set)
     created_paths: list[Path] = []
     try:
         output_paths: list[Path] = []
         for (source_path, _original_name), output_name in zip(entries, output_names):
+            if cancelled.is_set():
+                raise JobCancelledError(JOB_CANCELLED_MESSAGE)
             output_path = destination / output_name
             created_paths.append(output_path)
             try:

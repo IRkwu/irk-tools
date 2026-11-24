@@ -10,7 +10,14 @@ import threading
 from typing import Any, Callable
 
 from ..core.config import Settings
-from ..core.jobs import MissingExecutableError, ProcessingError, safe_output_name
+from ..core.jobs import (
+    JOB_CANCELLED_MESSAGE,
+    JobCancelledError,
+    MissingExecutableError,
+    ProcessingError,
+    register_job_cancel,
+    safe_output_name,
+)
 
 
 _AUDIO_DEMUXERS = {".mp3": "mp3", ".wav": "wav", ".m4a": "mov"}
@@ -256,10 +263,17 @@ def _run_ffmpeg_process(
         timed_out.set()
         process.kill()
 
+    cancelled = threading.Event()
+
+    def cancel() -> None:
+        cancelled.set()
+        process.kill()
+
     timer = threading.Timer(timeout, stop)
     timer.daemon = True
     try:
         timer.start()
+        register_job_cancel(cancel)
         for line in process.stdout:
             seconds = _parse_out_time(line)
             if seconds is not None:
@@ -271,6 +285,8 @@ def _run_ffmpeg_process(
             process.kill()
             process.wait()
         process.stdout.close()
+    if cancelled.is_set() and return_code != 0:
+        raise JobCancelledError(JOB_CANCELLED_MESSAGE)
     if timed_out.is_set() and return_code != 0:
         raise subprocess.TimeoutExpired(command, timeout)
     if return_code != 0:

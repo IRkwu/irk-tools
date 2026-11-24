@@ -105,6 +105,15 @@ export async function submitLocalJob(tool, token, options) {
   return data;
 }
 
+export async function fetchActiveJob() {
+  const data = await requestJSON('/api/jobs/active', { method: 'GET' });
+  return data.job ?? null;
+}
+
+export function fetchJob(id) {
+  return requestJSON(`/api/jobs/${encodeURIComponent(id)}`, { method: 'GET' });
+}
+
 export function fetchTranscript(id, after, signal) {
   return requestJSON(`/api/jobs/${encodeURIComponent(id)}/transcript?after=${after}`, { method: 'GET' }, signal);
 }

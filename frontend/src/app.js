@@ -1,10 +1,11 @@
-import { APIError, cancelJob, fetchTranscript, localPreviewUrl, pickLocalFile, submitJob, submitLocalJob, waitForJob } from './shared/api.js';
+import { APIError, cancelJob, fetchActiveJob, fetchJob, fetchTranscript, localPreviewUrl, pickLocalFile, submitJob, submitLocalJob, waitForJob } from './shared/api.js';
 import { bindDropZone } from './shared/drop.js';
 import { changesToolOptions, isControlDisabled } from './shared/form-controls.js';
 import { collectImageOptions, formatBytes, updateImageOptionVisibility, validateImageFiles } from './features/images/images.js';
 import { collectAudioOptions, collectTrimOptions, MAX_MEDIA_BYTES, MAX_VIDEO_BYTES } from './features/media/media.js';
 import { createTrimEditor } from './features/media/trim-editor.js';
 import { createJobProgress } from './shared/job-progress.js';
+import { forgetJob, recalledJobId, rememberJob, resumableJob } from './shared/job-resume.js';
 import { createLibrarySave } from './features/library/library-save.js';
 import { createLibraryView } from './features/library/library-view.js';
 import { createTranscribeTool } from './features/transcribe/transcribe-tool.js';
@@ -95,6 +96,7 @@ const mediaControllers = new Map([
 ]);
 const globalStatus = document.querySelector('#global-status');
 const jobProgress = createJobProgress(document.querySelector('#job-progress'));
+const jobCancelButton = document.querySelector('#job-cancel');
 const transcribeTool = createTranscribeTool({
   jobProgress,
   form: forms.get('transcribe'),
@@ -257,7 +259,15 @@ function renderSummary() {
   renderGenericSummary();
   transcribeTool.renderRail(state.activeTool, state[state.activeTool]);
   if (state.activeTool !== 'transcribe') jobProgress.setVisible(state.activeJob?.tool === state.activeTool);
+  renderJobCancel();
   librarySave.render(state.activeTool === 'transcribe' ? state.transcribe.result?.job_id ?? null : null);
+}
+
+function renderJobCancel() {
+  const active = state.activeJob;
+  jobCancelButton.hidden = !active?.id || active.tool === 'transcribe' || active.tool !== state.activeTool;
+  jobCancelButton.disabled = Boolean(active?.cancelling);
+  jobCancelButton.textContent = active?.cancelling ? 'Cancelando…' : 'Cancelar';
 }
 
 function renderGenericSummary() {
@@ -291,9 +301,10 @@ function renderGenericSummary() {
   download.classList.add('is-hidden');
   if (state.activeJob?.tool === tool) {
     badge.textContent = '…';
-    name.textContent = selected.length === 1 ? selected[0].file.name : `${selected.length} imágenes`;
+    const resumed = state.activeJob.resumed;
+    name.textContent = resumed ? 'Trabajo en curso' : selected.length === 1 ? selected[0].file.name : `${selected.length} imágenes`;
     meta.textContent = 'Procesando en este equipo.';
-    format.textContent = TOOL_INFO[tool].format(toolState.options);
+    format.textContent = resumed ? '—' : TOOL_INFO[tool].format(toolState.options);
     detailLabel.textContent = 'Estado';
     detail.textContent = 'En procesamiento';
     note.textContent = 'Puedes cambiar de herramienta; el resultado se guardará aquí.';
@@ -349,7 +360,9 @@ function render() {
     const label = TOOL_INFO[active.tool].label;
     globalStatus.textContent = active.tool === 'transcribe'
       ? 'Procesando Transcribir audio. Si cierras o recargas esta página, la transcripción se cancelará.'
-      : `Procesando ${label}. La consulta se detiene al cerrar esta página; el trabajo del servidor puede continuar.`;
+      : active.id
+        ? `Procesando ${label}. Si recargas esta página, el trabajo continuará y podrás retomarlo.`
+        : `Procesando ${label}. Si recargas esta página ahora, se cancelará la subida.`;
   } else {
     globalStatus.textContent = '';
   }
@@ -534,37 +547,120 @@ async function processTool(tool) {
       : await submitJob(operation.tool, operation.files, operation.options);
     operation.id = submitted.id;
     if (tool === 'transcribe') transcribeTool.setJob(submitted.id);
-    const completed = await waitForJob(submitted.id, async update => {
-      if (update.status !== 'processing' || state.activeJob !== operation) return;
-      if (tool === 'transcribe') await transcribeTool.update(update);
-      else jobProgress.update(update.progress ?? 0, update.progress_detail);
-      renderSummary();
-    }, operation.controller.signal);
-    if (state.activeJob === operation) {
-      toolState.result = tool === 'transcribe'
-        ? await transcribeTool.complete(completed)
-        : {
-          filename: completed.filename,
-          download_url: completed.download_url,
-          message: completed.message || 'Archivo listo para descargar.'
-        };
-      toolState.error = '';
-    }
+    else rememberJob(sessionStorage, submitted.id);
+    render();
+    await followJob(operation);
   } catch (error) {
-    if (error?.name !== 'AbortError' && state.activeJob === operation) {
-      const transcribeMessage = tool === 'transcribe' ? transcribeTool.fail(error) : null;
-      setError(tool, transcribeMessage ?? (error instanceof APIError ? error.message : (error?.message || 'No se pudo completar el procesamiento. Inténtalo de nuevo.')));
-    }
+    failOperation(operation, error);
   } finally {
-    if (state.activeJob === operation) {
-      state.activeJob = null;
-      render();
+    finishOperation(operation);
+  }
+}
+
+async function followJob(operation) {
+  const { tool } = operation;
+  const toolState = state[tool];
+  const completed = await waitForJob(operation.id, async update => {
+    if (update.status !== 'processing') operation.terminal = true;
+    if (update.status !== 'processing' || state.activeJob !== operation) return;
+    if (tool === 'transcribe') await transcribeTool.update(update);
+    else jobProgress.update(update.progress ?? 0, update.progress_detail);
+    renderSummary();
+  }, operation.controller.signal);
+  if (state.activeJob === operation) {
+    toolState.result = tool === 'transcribe'
+      ? await transcribeTool.complete(completed)
+      : {
+        filename: completed.filename,
+        download_url: completed.download_url,
+        message: completed.message || 'Archivo listo para descargar.'
+      };
+    toolState.error = '';
+  }
+}
+
+function failOperation(operation, error) {
+  if (error?.status === 404) operation.terminal = true;
+  const { tool } = operation;
+  if (error?.name !== 'AbortError' && state.activeJob === operation) {
+    const transcribeMessage = tool === 'transcribe' ? transcribeTool.fail(error) : null;
+    setError(tool, transcribeMessage ?? (error instanceof APIError ? error.message : (error?.message || 'No se pudo completar el procesamiento. Inténtalo de nuevo.')));
+  }
+}
+
+function finishOperation(operation) {
+  if (state.activeJob !== operation) return;
+  state.activeJob = null;
+  if (operation.tool !== 'transcribe' && (operation.terminal || !operation.id)) forgetJob(sessionStorage);
+  render();
+}
+
+async function resumeJob() {
+  if (state.activeJob) return;
+  const storedId = recalledJobId(sessionStorage);
+  let job;
+  try {
+    const [active, stored] = await Promise.all([
+      fetchActiveJob(),
+      storedId ? fetchJob(storedId).catch(error => {
+        if (error?.status === 404) return null;
+        throw error;
+      }) : null
+    ]);
+    job = resumableJob(active, stored);
+  } catch {
+    return;
+  }
+  if (state.activeJob || pickingFile) return;
+  if (!job) {
+    forgetJob(sessionStorage);
+    return;
+  }
+  const operation = {
+    tool: job.tool,
+    files: [],
+    options: null,
+    localToken: null,
+    controller: new AbortController(),
+    id: job.id,
+    resumed: true
+  };
+  state.activeJob = operation;
+  rememberJob(sessionStorage, job.id);
+  clearResult(job.tool);
+  state[job.tool].error = '';
+  jobProgress.begin(TOOL_INFO[job.tool].progressLabel, 'Retomando el trabajo.');
+  jobProgress.update(job.progress ?? 0, job.progress_detail);
+  setActiveTool(job.tool);
+  try {
+    await followJob(operation);
+  } catch (error) {
+    failOperation(operation, error);
+  } finally {
+    finishOperation(operation);
+  }
+}
+
+async function cancelActiveJob() {
+  const operation = state.activeJob;
+  if (!operation?.id || operation.cancelling) return;
+  operation.cancelling = true;
+  renderSummary();
+  try {
+    await cancelJob(operation.id);
+  } catch (error) {
+    operation.cancelling = false;
+    if (state.activeJob === operation && error?.status !== 409) {
+      setError(operation.tool, error instanceof APIError ? error.message : 'No se pudo cancelar el trabajo.');
+    } else {
+      renderSummary();
     }
   }
 }
 
 navButtons.forEach(button => button.addEventListener('click', () => setActiveTool(button.dataset.tool)));
 libraryNav.addEventListener('click', () => showLibrary());
+jobCancelButton.addEventListener('click', cancelActiveJob);
 
 document.querySelectorAll('[data-choose]').forEach(button => {
   button.addEventListener('click', () => {
@@ -666,8 +762,6 @@ window.addEventListener('pagehide', event => {
       if (operation.id) navigator.sendBeacon(`/api/jobs/${encodeURIComponent(operation.id)}/cancel`);
       transcribeTool.fail({ code: 'cancelled' });
       state.transcribe.error = '';
-    } else {
-      state[operation.tool].error = 'La consulta se detuvo al salir de esta página; el trabajo del servidor puede continuar.';
     }
     state.activeJob = null;
   }
@@ -684,7 +778,10 @@ window.addEventListener('pagehide', event => {
   render();
 });
 window.addEventListener('pageshow', event => {
-  if (event.persisted) render();
+  if (event.persisted) {
+    render();
+    resumeJob();
+  }
 });
 
 updateImageOptionVisibility(forms.get('images'));
@@ -694,3 +791,4 @@ renderFileList('trim');
 renderFileList('trim_audio');
 renderFileList('transcribe');
 render();
+resumeJob();
