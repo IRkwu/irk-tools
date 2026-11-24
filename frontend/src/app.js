@@ -61,12 +61,12 @@ const LIBRARY_INFO = {
 
 const state = {
   images: {
-    files: [], options: { format: 'png', quality: 85, size_mode: 'original', scale: 100 }, result: null, error: ''
+    files: [], options: { format: 'png', quality: 85, size_mode: 'original', scale: 100 }, result: null, error: '', errorTone: 'error'
   },
-  audio: { files: [], options: { quality: 'vbr' }, result: null, error: '' },
-  trim: { files: [], options: { start: 0, end: null }, result: null, error: '' },
-  trim_audio: { files: [], options: { start: 0, end: null }, result: null, error: '' },
-  transcribe: { files: [], options: { model: 'small', language: 'es', skip_silence: true }, result: null, error: '' },
+  audio: { files: [], options: { quality: 'vbr' }, result: null, error: '', errorTone: 'error' },
+  trim: { files: [], options: { start: 0, end: null }, result: null, error: '', errorTone: 'error' },
+  trim_audio: { files: [], options: { start: 0, end: null }, result: null, error: '', errorTone: 'error' },
+  transcribe: { files: [], options: { model: 'small', language: 'es', skip_silence: true }, result: null, error: '', errorTone: 'error' },
   activeJob: null,
   activeTool: 'images',
   view: 'tools'
@@ -167,9 +167,10 @@ function readRawOptions(tool) {
   }
 }
 
-function setError(tool, message, invalidNames = []) {
+function setError(tool, message, invalidNames = [], tone = 'error') {
   const toolState = state[tool];
   toolState.error = message;
+  toolState.errorTone = tone;
   const form = forms.get(tool);
   form.querySelectorAll('[aria-invalid="true"]').forEach(field => field.removeAttribute('aria-invalid'));
   invalidNames.forEach(name => form.elements[name]?.setAttribute('aria-invalid', 'true'));
@@ -335,7 +336,9 @@ function render() {
   else libraryNav.removeAttribute('aria-current');
   forms.forEach((form, key) => {
     form.classList.toggle('is-hidden', key !== tool);
-    form.querySelector('.form-feedback').textContent = state[key].error;
+    const feedback = form.querySelector('.form-feedback');
+    feedback.textContent = state[key].error;
+    feedback.classList.toggle('is-info', state[key].errorTone === 'info');
     const processButton = form.querySelector('.primary-button');
     const editor = mediaControllers.get(key)?.editor;
     processButton.textContent = editor && form.elements.mode.value === 'delete' ? 'Eliminar selección' : TOOL_INFO[key].action;
@@ -668,6 +671,7 @@ window.addEventListener('pagehide', event => {
       state.transcribe.error = '';
     } else {
       state[operation.tool].error = 'La consulta se detuvo al salir de esta página; el trabajo del servidor puede continuar.';
+      state[operation.tool].errorTone = 'info';
     }
     state.activeJob = null;
   }
