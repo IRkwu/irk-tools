@@ -34,6 +34,7 @@ _PICKER_DIALOGS = {
         "Audio MP3, WAV o M4A",
         ("*.mp3", "*.wav", "*.m4a"),
     ),
+    "transcribe": ("Seleccionar audio MP3", "Audio MP3", ("*.mp3",)),
 }
 
 

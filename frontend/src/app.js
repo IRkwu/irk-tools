@@ -1,4 +1,4 @@
-import { APIError, cancelJob, fetchActiveJob, fetchJob, fetchLocalInfo, fetchTranscript, localPreviewUrl, pickLocalFile, submitJob, submitLocalJob, waitForJob } from './shared/api.js';
+import { APIError, cancelJob, fetchActiveJob, fetchJob, fetchLocalInfo, fetchTranscribeHardware, fetchTranscript, localPreviewUrl, pickLocalFile, submitJob, submitLocalJob, waitForJob } from './shared/api.js';
 import { bindDropZone } from './shared/drop.js';
 import { changesToolOptions, isControlDisabled } from './shared/form-controls.js';
 import { collectImageOptions, formatBytes, updateImageOptionVisibility, validateImageFiles } from './features/images/images.js';
@@ -119,8 +119,16 @@ const transcribeTool = createTranscribeTool({
   form: forms.get('transcribe'),
   requestRender: () => render(),
   fetchSegments: (id, after) => fetchTranscript(id, after),
+  fetchHardware: fetchTranscribeHardware,
   cancelJob,
-  showError: message => setError('transcribe', message)
+  showError: message => setError('transcribe', message),
+  onDuration: seconds => {
+    const entry = state.transcribe.files[0];
+    if (!entry || !(seconds > 0)) return;
+    entry.duration = seconds;
+    renderFileList('transcribe');
+    render();
+  }
 });
 const libraryView = createLibraryView({
   root: libraryRoot,
@@ -132,7 +140,7 @@ const libraryView = createLibraryView({
 const librarySave = createLibrarySave({ onOpen: target => showLibrary(target) });
 
 let pickingFile = false;
-const NATIVE_PICKER_TOOLS = new Set(['audio', 'trim', 'trim_audio']);
+const NATIVE_PICKER_TOOLS = new Set(['audio', 'trim', 'trim_audio', 'transcribe']);
 
 function isMediaTool(tool) {
   return mediaControllers.has(tool);
@@ -196,9 +204,10 @@ function setError(tool, message, invalidNames = [], tone = 'error') {
   render();
 }
 
-function entryMeta(entry) {
+function entryMeta(entry, tool) {
   const details = [formatBytes(entry.file.size)];
   if (entry.width && entry.height) details.unshift(`${entry.width} × ${entry.height} px`);
+  if (tool === 'transcribe' && entry.duration > 0) details.push(clock(entry.duration));
   return details.join(' · ');
 }
 
@@ -229,7 +238,7 @@ function renderFileList(tool) {
     name.title = entry.file.name;
     const meta = document.createElement('small');
     meta.className = 'file-meta';
-    meta.textContent = entryMeta(entry);
+    meta.textContent = entryMeta(entry, tool);
     copy.append(name);
     const remove = document.createElement('button');
     remove.type = 'button';
@@ -551,7 +560,7 @@ function addFiles(tool, fileList) {
       const entry = makeEntry(file, isMediaTool(tool) || tool === 'transcribe' || tool === 'audio');
       toolState.files = [entry];
       if (isMediaTool(tool)) resetMedia(tool, entry.url);
-      if (tool === 'transcribe') transcribeTool.setAudio(entry.url);
+      if (tool === 'transcribe') transcribeTool.setAudio(entry.url, entry);
       if (tool === 'audio') resetAudioPreview(entry.url);
       if (previewControllers.has(tool)) loadMediaInfo(tool, entry);
     }
@@ -608,6 +617,7 @@ async function chooseLocalFile(tool) {
     state[tool].files = [entry];
     if (isMediaTool(tool)) resetMedia(tool, entry.url);
     if (tool === 'audio') resetAudioPreview(entry.url);
+    if (tool === 'transcribe') transcribeTool.setAudio(localPreviewUrl(tool, picked.token), entry);
     loadMediaInfo(tool, entry);
     clearResult(tool);
     setError(tool, '');
@@ -632,7 +642,7 @@ async function processTool(tool) {
       : tool === 'audio'
         ? collectAudioOptions(form)
         : tool === 'transcribe'
-          ? collectTranscribeOptions(form, transcribeTool.takeDevice())
+          ? collectTranscribeOptions(form)
           : collectTrimOptions(form);
   } catch (error) {
     const invalid = isMediaTool(tool)

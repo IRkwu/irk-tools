@@ -1,22 +1,23 @@
-import { activeSegmentIndex, clock, countWords, formatElapsed, fullText, splitMatches } from './transcription.js';
+import { activeSegmentIndex, clock, countWords, describeProcessor, estimateTranscriptionSeconds, formatElapsed, formatEstimate, fullText, splitMatches, TRANSCRIBE_MODELS, transcribeOutputDetail, transcriptOutputName } from './transcription.js';
+import { createModelPicker } from './model-picker.js';
+import { createTranscribeWave } from './transcribe-wave.js';
+import { activeEntry, buildTimeline, followRow } from '../../shared/karaoke.js';
+import { bindVolumeControls } from '../../shared/media-controls.js';
+import { loadPeaks } from '../../shared/waveform.js';
 
-const MODEL_NOTES = {
-  small: 'Equilibrado. Es la opción por defecto.',
-  base: 'Más rápido y menos preciso.',
-  turbo: 'Más preciso. Usa más memoria de GPU.'
-};
 const PLAY_ICON = 'm8 5 11 7-11 7Z';
-const PAUSE_ICON = 'M8 5v14M16 5v14';
+const PAUSE_ICON = 'M7 5h4v14H7zM13 5h4v14h-4z';
 const GPU_ERRORS = new Set(['gpu_memory', 'gpu_unavailable']);
+const MANUAL_SCROLL_HOLD_MS = 4000;
+const WORD_RENDER_MARGIN = '400px 0px';
 
-export function createTranscribeTool({ form, requestRender, fetchSegments, cancelJob, showError, jobProgress }) {
+export function createTranscribeTool({ form, requestRender, fetchSegments, fetchHardware, cancelJob, showError, jobProgress, onDuration }) {
   const byId = id => document.getElementById(id);
   const audio = byId('transcribe-audio');
   const playButton = byId('transcribe-play');
   const playIcon = byId('transcribe-play-icon');
-  const timeLabel = byId('transcribe-time');
+  const clockLabel = byId('transcribe-clock');
   const range = byId('transcribe-range');
-  const durationLabel = byId('transcribe-duration');
   const section = byId('transcribe-section');
   const count = byId('transcribe-count');
   const search = byId('transcribe-search');
@@ -27,8 +28,16 @@ export function createTranscribeTool({ form, requestRender, fetchSegments, cance
   const cancelButton = byId('transcribe-cancel');
   const cpuButton = byId('transcribe-use-cpu');
   const primaryButton = form.querySelector('.primary-button');
-  const modelNote = byId('transcribe-model-note');
-  const deviceLabel = byId('transcribe-device');
+  const deviceName = byId('transcribe-device-name');
+  const deviceStatus = byId('transcribe-device-status');
+  const deviceDot = byId('transcribe-device-dot');
+  const player = form.querySelector('[data-media-player]');
+  const gpuRadio = form.querySelector('input[name="device"][value="gpu"]');
+  const outputName = form.querySelector('[data-output-name]');
+  const outputDetail = form.querySelector('[data-output-detail]');
+  const statDuration = form.querySelector('[data-stat-duration]');
+  const statEstimate = form.querySelector('[data-stat-estimate]');
+  const statDevice = form.querySelector('[data-stat-device]');
   const details = byId('transcribe-details');
   const languageLabel = byId('transcribe-language');
   const modelLabel = byId('transcribe-model');
@@ -50,13 +59,75 @@ export function createTranscribeTool({ form, requestRender, fetchSegments, cance
     progress: 0,
     startedAt: 0,
     device: 'gpu',
-    nextDevice: 'gpu',
     fetching: false,
     activeIndex: -1,
     hasOutput: false,
-    textComplete: false
+    textComplete: false,
+    timeline: [],
+    spans: new Map(),
+    currentWord: null,
+    followPausedUntil: 0
   };
+  let frame = 0;
   let copyTimer;
+  let hardware;
+  let sourceName = '';
+  let peaksRequest = null;
+
+  const wave = createTranscribeWave({
+    box: byId('transcribe-wave'),
+    ruler: byId('transcribe-ruler'),
+    media: audio,
+    onSeek: time => {
+      audio.currentTime = time;
+      syncPlayer();
+    }
+  });
+  const picker = createModelPicker({ root: byId('transcribe-model-picker'), models: TRANSCRIBE_MODELS });
+  bindVolumeControls(player, audio);
+
+  const wordObserver = new IntersectionObserver(entries => {
+    for (const entry of entries) {
+      if (!entry.isIntersecting) continue;
+      wordSpans(Number(entry.target.dataset.index));
+      wordObserver.unobserve(entry.target);
+    }
+  }, { root: list, rootMargin: WORD_RENDER_MARGIN });
+
+  function searching() {
+    return Boolean(search.value.trim());
+  }
+
+  function wordSpans(index) {
+    const known = run.spans.get(index);
+    if (known) return known;
+    const segment = run.segments[index];
+    const row = list.querySelector(`[data-index="${index}"]`);
+    if (!segment || !row || searching()) return [];
+    const spans = (segment.words ?? []).map(([text, start, end]) => {
+      const span = document.createElement('span');
+      span.className = 'word';
+      span.dataset.seek = String(start);
+      span.dataset.end = String(end);
+      span.textContent = text;
+      return span;
+    });
+    if (spans.length) {
+      const paragraph = row.querySelector('p');
+      paragraph.replaceChildren();
+      spans.forEach((span, position) => {
+        if (position) paragraph.append(' ');
+        paragraph.append(span);
+      });
+    }
+    run.spans.set(index, spans);
+    return spans;
+  }
+
+  function stopLoop() {
+    cancelAnimationFrame(frame);
+    frame = 0;
+  }
 
   function audioDuration() {
     const duration = Number(audio.duration);
@@ -102,15 +173,30 @@ export function createTranscribeTool({ form, requestRender, fetchSegments, cance
   }
 
   function syncActiveRow() {
-    const next = activeSegmentIndex(run.segments, audio.currentTime || 0);
+    const time = audio.currentTime || 0;
+    const next = activeSegmentIndex(run.segments, time);
+    const entry = searching() ? null : activeEntry(run.timeline, time);
+    const word = entry && entry.word >= 0 ? wordSpans(entry.segment)[entry.word] ?? null : null;
+    if (word !== run.currentWord) {
+      run.currentWord?.classList.remove('is-current');
+      word?.classList.add('is-current');
+      run.currentWord = word;
+    }
     if (next === run.activeIndex && list.querySelector('.is-active')) return;
     list.querySelector('.is-active')?.classList.remove('is-active');
     run.activeIndex = next;
-    if (next >= 0) list.querySelector(`[data-index="${next}"]`)?.classList.add('is-active');
+    const row = next >= 0 ? list.querySelector(`[data-index="${next}"]`) : null;
+    row?.classList.add('is-active');
+    if (row && !audio.paused && performance.now() >= run.followPausedUntil) followRow(list, row);
   }
 
   function renderList() {
+    wordObserver.disconnect();
+    run.spans = new Map();
+    run.currentWord = null;
+    run.timeline = buildTimeline(run.segments);
     list.replaceChildren(...run.segments.map(buildRow));
+    list.querySelectorAll('.segment').forEach(row => wordObserver.observe(row));
     run.activeIndex = -1;
     syncActiveRow();
     renderSearchCount();
@@ -119,6 +205,10 @@ export function createTranscribeTool({ form, requestRender, fetchSegments, cance
   function appendRows(segments, firstIndex) {
     const followsEnd = list.scrollHeight - list.scrollTop - list.clientHeight < 40;
     list.append(...segments.map((segment, offset) => buildRow(segment, firstIndex + offset)));
+    run.timeline = buildTimeline(run.segments);
+    list.querySelectorAll('.segment').forEach(row => {
+      if (Number(row.dataset.index) >= firstIndex) wordObserver.observe(row);
+    });
     if (followsEnd) list.scrollTop = list.scrollHeight;
     syncActiveRow();
     renderSearchCount();
@@ -126,16 +216,57 @@ export function createTranscribeTool({ form, requestRender, fetchSegments, cance
 
   function syncPlayer() {
     const duration = audioDuration();
-    timeLabel.textContent = clock(audio.currentTime || 0);
-    durationLabel.textContent = clock(duration);
+    const time = audio.currentTime || 0;
+    clockLabel.textContent = `${clock(time)} / ${clock(duration)}`;
     range.max = String(duration || 0);
-    range.value = String(audio.currentTime || 0);
+    range.value = String(time);
     range.disabled = !(Number(audio.duration) > 0);
+    range.hidden = wave.hasPeaks();
     playButton.disabled = range.disabled;
     playIcon.setAttribute('d', audio.paused ? PLAY_ICON : PAUSE_ICON);
     playButton.setAttribute('aria-label', audio.paused ? 'Reproducir' : 'Pausar');
+    wave.paint();
     syncActiveRow();
   }
+
+  async function loadWave(entry) {
+    peaksRequest?.abort();
+    wave.setPeaks(null);
+    if (!entry) return;
+    const controller = new AbortController();
+    peaksRequest = controller;
+    try {
+      const peaks = await loadPeaks('transcribe', entry, controller.signal);
+      if (peaksRequest === controller) wave.setPeaks(peaks);
+    } catch {
+      if (peaksRequest === controller) wave.setPeaks(null);
+    } finally {
+      if (peaksRequest === controller) peaksRequest = null;
+      syncPlayer();
+    }
+  }
+
+  function renderDevice() {
+    const device = form.elements.device.value;
+    const info = describeProcessor(hardware, device);
+    deviceName.textContent = info.name;
+    deviceName.title = info.name;
+    deviceStatus.textContent = info.status;
+    deviceDot.className = `dot${info.tone === 'ok' ? '' : ` is-${info.tone}`}`;
+    if (hardware && !hardware.gpu) gpuRadio.disabled = true;
+    statDevice.textContent = sourceName ? info.short : '—';
+    statDevice.title = info.full;
+  }
+
+  fetchHardware()
+    .then(data => {
+      hardware = data && typeof data === 'object' ? data : null;
+      if (hardware && !hardware.gpu) form.elements.device.value = 'cpu';
+    })
+    .catch(() => {
+      hardware = null;
+    })
+    .finally(() => requestRender());
 
   async function pullSegments() {
     if (!run.jobId || run.fetching) return;
@@ -182,6 +313,10 @@ export function createTranscribeTool({ form, requestRender, fetchSegments, cance
     run.activeIndex = -1;
     run.hasOutput = false;
     run.textComplete = false;
+    wordObserver.disconnect();
+    run.timeline = [];
+    run.spans = new Map();
+    run.currentWord = null;
     list.replaceChildren();
     search.value = '';
     searchCount.textContent = '';
@@ -196,10 +331,26 @@ export function createTranscribeTool({ form, requestRender, fetchSegments, cance
     audio.currentTime = Number(range.value);
     syncPlayer();
   });
-  ['loadedmetadata', 'timeupdate', 'play', 'pause', 'ended'].forEach(name => audio.addEventListener(name, syncPlayer));
+  ['timeupdate', 'play', 'pause', 'ended', 'seeked'].forEach(name => audio.addEventListener(name, syncPlayer));
+  function tick() {
+    syncPlayer();
+    frame = audio.paused ? 0 : requestAnimationFrame(tick);
+  }
+  audio.addEventListener('play', () => {
+    if (!frame) frame = requestAnimationFrame(tick);
+  });
+  ['wheel', 'touchmove', 'pointerdown', 'keydown'].forEach(name => {
+    list.addEventListener(name, () => { run.followPausedUntil = performance.now() + MANUAL_SCROLL_HOLD_MS; }, { passive: true });
+  });
+  audio.addEventListener('loadedmetadata', () => {
+    syncPlayer();
+    wave.setDuration(Number(audio.duration));
+    onDuration(Number(audio.duration));
+  });
   list.addEventListener('click', event => {
     const target = event.target.closest('[data-seek]');
-    if (!target) return;
+    if (!target || window.getSelection().toString()) return;
+    run.followPausedUntil = 0;
     audio.currentTime = Number(target.dataset.seek);
     syncPlayer();
   });
@@ -216,7 +367,7 @@ export function createTranscribeTool({ form, requestRender, fetchSegments, cance
     }
   });
   cpuButton.addEventListener('click', () => {
-    run.nextDevice = 'cpu';
+    form.elements.device.value = 'cpu';
     form.requestSubmit();
   });
   copyButton.addEventListener('click', async () => {
@@ -231,8 +382,12 @@ export function createTranscribeTool({ form, requestRender, fetchSegments, cance
   });
 
   return {
-    setAudio(url) {
+    setAudio(url, entry) {
+      sourceName = entry?.file.name ?? '';
+      wave.setDuration(0);
+      loadWave(entry);
       clearRun();
+      stopLoop();
       run.phase = 'idle';
       audio.pause();
       audio.src = url;
@@ -242,8 +397,13 @@ export function createTranscribeTool({ form, requestRender, fetchSegments, cance
     },
     reset() {
       clearRun();
+      stopLoop();
       run.phase = 'idle';
-      run.nextDevice = 'gpu';
+      sourceName = '';
+      peaksRequest?.abort();
+      peaksRequest = null;
+      wave.setPeaks(null);
+      wave.setDuration(0);
       audio.pause();
       audio.removeAttribute('src');
       audio.load();
@@ -254,18 +414,15 @@ export function createTranscribeTool({ form, requestRender, fetchSegments, cance
       audio.pause();
       syncPlayer();
     },
-    takeDevice() {
-      run.device = run.nextDevice;
-      run.nextDevice = 'gpu';
-      return run.device;
-    },
     begin() {
       clearRun();
       run.phase = 'processing';
+      run.device = form.elements.device.value;
       run.startedAt = Date.now();
       jobProgress.begin('Transcribiendo', 'Cargando el modelo y preparando el audio.');
       languageLabel.textContent = form.elements.language.selectedOptions[0].textContent;
-      modelLabel.textContent = form.elements.model.selectedOptions[0].textContent;
+      modelLabel.textContent = picker.current().name;
+      picker.close();
       renderSection();
     },
     setJob(id) {
@@ -323,15 +480,24 @@ export function createTranscribeTool({ form, requestRender, fetchSegments, cance
       primaryButton.hidden = processing;
       primaryButton.classList.toggle('is-quiet', run.phase === 'done');
       if (run.phase === 'done') primaryButton.textContent = 'Transcribir de nuevo';
-      if (canUseCpu) primaryButton.textContent = 'Reintentar con GPU';
+      if (canUseCpu) primaryButton.textContent = form.elements.device.value === 'gpu' ? 'Reintentar con GPU' : 'Transcribir con CPU';
       cancelButton.hidden = !processing;
       cancelButton.disabled = !run.jobId;
       cpuButton.hidden = !canUseCpu;
       cpuButton.disabled = Boolean(active);
-      modelNote.textContent = MODEL_NOTES[form.elements.model.value];
-      deviceLabel.textContent = processing || run.phase === 'done'
-        ? (run.device === 'gpu' ? 'GPU' : 'CPU')
-        : 'GPU';
+      picker.setDisabled(Boolean(active));
+      renderDevice();
+      const model = picker.current();
+      const duration = audioDuration();
+      const language = form.elements.language.selectedOptions[0].textContent;
+      outputName.textContent = sourceName ? transcriptOutputName(sourceName) : 'Transcripción';
+      outputDetail.textContent = sourceName
+        ? transcribeOutputDetail(language, model.name)
+        : 'Texto TXT y subtítulos SRT · El resultado se mostrará abajo.';
+      statDuration.textContent = sourceName && duration ? clock(duration) : '—';
+      statEstimate.textContent = sourceName
+        ? formatEstimate(estimateTranscriptionSeconds(duration, model.id, form.elements.device.value))
+        : '—';
     },
     renderRail(tool, toolState) {
       const isTool = tool === 'transcribe';

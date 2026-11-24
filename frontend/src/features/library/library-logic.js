@@ -1,45 +1,13 @@
+export { WORD_HOLD_SECONDS, activeEntry, buildTimeline } from '../../shared/karaoke.js';
 export const NO_CATALOG = 'none';
 export const DOCS_COLLAPSE_WIDTH = 130;
 export const DOCS_MIN_WIDTH = 200;
 export const DOCS_MAX_WIDTH = 520;
 export const DOCS_RAIL_WIDTH = 66;
 export const DOCS_KEY_STEP = 24;
-export const WORD_HOLD_SECONDS = 0.18;
 
 const MONTHS = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
 const clampDocsWidth = width => Math.round(Math.min(DOCS_MAX_WIDTH, Math.max(DOCS_MIN_WIDTH, width)));
-
-export function buildTimeline(segments) {
-  const timeline = [];
-  segments.forEach((segment, segmentIndex) => {
-    const words = segment.words ?? [];
-    if (!words.length) {
-      timeline.push({ start: segment.start, end: segment.end, segment: segmentIndex, word: -1 });
-      return;
-    }
-    words.forEach(([, start, end], wordIndex) => {
-      timeline.push({ start, end, segment: segmentIndex, word: wordIndex });
-    });
-  });
-  return timeline;
-}
-
-export function activeEntry(timeline, time) {
-  let low = 0;
-  let high = timeline.length - 1;
-  let found = -1;
-  while (low <= high) {
-    const middle = Math.floor((low + high) / 2);
-    if (timeline[middle].start <= time) {
-      found = middle;
-      low = middle + 1;
-    } else {
-      high = middle - 1;
-    }
-  }
-  const entry = timeline[found];
-  return entry && time <= entry.end + WORD_HOLD_SECONDS ? entry : null;
-}
 
 export function resizeOutcome(width) {
   if (width < DOCS_COLLAPSE_WIDTH) return { open: false, width: null };

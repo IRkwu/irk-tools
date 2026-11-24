@@ -60,16 +60,3 @@ export function rulerTicks(duration, maximum = 7) {
   for (let time = 0; time < duration - step / 4; time += step) ticks.push(time);
   return ticks;
 }
-
-export function peaksFromSamples(samples, buckets) {
-  const size = Math.max(1, Math.ceil(samples.length / buckets));
-  const values = [];
-  for (let index = 0; index < samples.length; index += size) {
-    let peak = 0;
-    const last = Math.min(samples.length, index + size);
-    for (let position = index; position < last; position += 1) peak = Math.max(peak, Math.abs(samples[position]));
-    values.push(peak);
-  }
-  const highest = Math.max(0, ...values);
-  return highest === 0 ? values : values.map(value => Math.round(value / highest * 1000) / 1000);
-}

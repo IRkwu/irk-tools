@@ -1,15 +1,7 @@
-import { fetchLocalWaveform } from '../../shared/api.js';
-import { peaksFromSamples } from './trim-logic.js';
+import { abortError } from '../../shared/waveform.js';
 
-const MAX_BROWSER_DECODE_BYTES = 64 * 1024 ** 2;
-const WAVEFORM_BUCKETS = 1200;
-const DECODE_SAMPLE_RATE = 8000;
 const FRAME_WIDTH = 160;
 const FRAME_HEIGHT = 90;
-
-function abortError() {
-  return new DOMException('Carga detenida.', 'AbortError');
-}
 
 function waitFor(element, eventName, signal) {
   return new Promise((resolve, reject) => {
@@ -30,20 +22,6 @@ function waitFor(element, eventName, signal) {
     element.addEventListener('error', failed);
     signal.addEventListener('abort', aborted);
   });
-}
-
-export async function loadPeaks(entry, signal) {
-  if (entry.localToken) {
-    const { peaks } = await fetchLocalWaveform(entry.localToken, signal);
-    return Array.isArray(peaks) ? peaks : null;
-  }
-  if (entry.file.size > MAX_BROWSER_DECODE_BYTES) return null;
-  const buffer = await entry.file.arrayBuffer();
-  if (signal.aborted) throw abortError();
-  const context = new OfflineAudioContext(1, 1, DECODE_SAMPLE_RATE);
-  const decoded = await context.decodeAudioData(buffer);
-  if (signal.aborted) throw abortError();
-  return peaksFromSamples(decoded.getChannelData(0), WAVEFORM_BUCKETS);
 }
 
 export async function captureFrames(url, count, signal, onFrame) {
