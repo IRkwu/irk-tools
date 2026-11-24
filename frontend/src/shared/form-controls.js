@@ -3,7 +3,7 @@ export function changesToolOptions(target) {
 }
 
 export function isControlDisabled(control, activeJob, mediaController) {
-  if (control.matches('[data-play-selection]') || control.matches('[data-media-toggle]')) {
+  if (control.matches('[data-play-selection]') || control.matches('[data-media-toggle]') || control.matches('[data-media-seek]')) {
     const duration = mediaController ? Number(mediaController.element.duration) : NaN;
     return Boolean(activeJob) || !Number.isFinite(duration) || duration <= 0;
   }

@@ -127,14 +127,36 @@
               <div class="workflow">
                 <div class="workflow-column">
                   <h2 class="step-heading"><span class="step-number">1</span><span>Selecciona un video</span></h2>
-                  <div class="drop-area compact-drop" data-drop-zone="audio">
-                    <span class="upload-icon" aria-hidden="true"><svg class="icon" viewBox="0 0 24 24"><path d="M12 16V4m-5 5 5-5 5 5M4 16v4h16v-4"/></svg></span>
-                    <strong>Arrastra un video aquí</strong><p>MP4 · Un archivo por conversión</p>
+                  <div class="drop-area compact-drop trim-drop" data-drop-zone="audio">
+                    <div class="trim-empty">
+                      <span class="upload-icon" aria-hidden="true"><svg class="icon" viewBox="0 0 24 24"><path d="M12 16V4m-5 5 5-5 5 5M4 16v4h16v-4"/></svg></span>
+                      <strong>Arrastra un video aquí</strong><p>MP4 · Un archivo por conversión</p>
+                      <button class="choose-button" type="button" data-choose="audio">Seleccionar archivo</button>
+                    </div>
                     <input class="visually-hidden file-input" id="audio-file" type="file" accept=".mp4,video/mp4" tabindex="-1" aria-label="Seleccionar un video MP4 para extraer audio" aria-describedby="audio-file-hint audio-error">
-                    <button class="choose-button" type="button" data-choose="audio">Seleccionar archivo</button>
+                    <div class="trim-file-row">
+                      <ul class="file-list single-file-list" id="audio-list" aria-label="Video seleccionado"></ul>
+                      <button class="text-button trim-replace" type="button" data-choose="audio">Cambiar</button>
+                    </div>
+                    <div class="trim-editor is-hidden" id="audio-preview-wrap" data-media-player>
+                      <p class="field-hint preview-warning is-hidden" id="audio-preview-warning" role="status">No se pudo cargar la vista previa. Puedes extraer el audio igual.</p>
+                      <div class="trim-player">
+                        <video id="audio-video" preload="metadata" aria-label="Vista previa del video seleccionado"></video>
+                        <button class="trim-player-hit" type="button" data-media-toggle aria-label="Reproducir"><span><svg class="icon icon-solid" viewBox="0 0 24 24" aria-hidden="true"><path data-play-icon d="m8 5 11 7-11 7Z"/></svg></span></button>
+                      </div>
+                      <div class="trim-surface" data-trim-surface hidden>
+                        <div class="trim-transport">
+                          <button class="trim-play" type="button" data-media-toggle aria-label="Reproducir"><svg class="icon icon-solid" viewBox="0 0 24 24" aria-hidden="true"><path data-play-icon d="m8 5 11 7-11 7Z"/></svg></button>
+                          <span class="trim-clock" data-trim-clock>00:00 / 00:00</span>
+                          <input class="media-seek" data-preview-control data-media-seek type="range" min="0" max="0" step="0.01" value="0" aria-label="Posición de reproducción">
+                          <button class="trim-icon-button" type="button" data-trim-mute aria-label="Silenciar" aria-pressed="false"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9ZM16 9a4 4 0 0 1 0 6M18.5 6.5a8 8 0 0 1 0 11"/></svg></button>
+                          <input class="trim-volume" data-preview-control data-trim-volume type="range" min="0" max="100" value="80" aria-label="Volumen">
+                          <button class="trim-icon-button" type="button" data-trim-fullscreen aria-label="Pantalla completa"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/></svg></button>
+                        </div>
+                      </div>
+                    </div>
                   </div>
                   <p class="field-hint" id="audio-file-hint">MP4 · Hasta 75 GiB por archivo.</p>
-                  <ul class="file-list single-file-list" id="audio-list" aria-label="Video seleccionado"></ul>
                 </div>
                 <div class="workflow-column options-column">
                   <h2 class="step-heading"><span class="step-number">2</span><span>Configura el audio</span></h2>
@@ -143,7 +165,8 @@
                     <div class="field-group"><label for="audio-output">Formato de salida</label><input id="audio-output" type="text" value="MP3" readonly></div>
                   </div>
                   <p class="field-hint">Se extrae la pista de audio disponible en el MP4.</p>
-                  <div class="choice-card empty-state"><span class="format-badge">MP3</span><div><h3>Archivo de salida</h3><p>Audio MP3 · El resultado listo se mostrará en el panel lateral.</p></div></div>
+                  <div class="choice-card empty-state"><span class="format-badge">MP3</span><div><h3 data-output-name>Archivo de salida</h3><p data-output-detail>Audio MP3 · El resultado listo se mostrará en el panel lateral.</p></div></div>
+                  <div class="media-stats"><div class="media-stat"><small>Duración</small><b data-stat-duration>—</b></div><div class="media-stat is-accent"><small>Tamaño estimado</small><b data-stat-size>—</b></div><div class="media-stat" data-stat-channels-box><small>Canales</small><b data-stat-channels>—</b></div></div>
                 </div>
               </div>
               <div class="form-bottom"><span>El archivo original se mantiene intacto.</span><p class="form-feedback" id="audio-error" role="status" aria-live="polite"></p><button class="primary-button" type="submit" disabled>Extraer audio MP3</button></div>
@@ -205,10 +228,11 @@
                     <div class="field-group"><label for="trim-end">Final</label><input id="trim-end" name="end" type="text" value="" inputmode="decimal" autocomplete="off" aria-describedby="time-hint trim-error"></div>
                   </div>
                   <p class="field-hint" id="time-hint">Usa segundos o HH:MM:SS.mmm. La salida será MP4 H.264/AAC recodificado.</p>
-                  <div class="trim-summary"><div>Selección <b data-trim-selection>—</b></div><div>Salida <b data-trim-output>—</b></div></div>
+                  <div class="media-stats trim-stats"><div class="media-stat"><small>Selección</small><b data-trim-selection>—</b></div><div class="media-stat"><small>Duración salida</small><b data-trim-output>—</b></div><div class="media-stat is-accent"><small>Tamaño estimado</small><b data-trim-size>—</b></div></div>
+                  <p class="field-hint media-estimate-note">Estimación aproximada: el archivo se recodifica, el tamaño final puede variar.</p>
                   <p class="field-hint preview-warning" data-trim-warning role="status" hidden>La selección cubre todo el archivo. Deja al menos medio segundo.</p>
                   <button class="secondary-button trim-preview-button" type="button" id="play-selection" data-play-selection disabled>Reproducir selección</button>
-                  <div class="choice-card empty-state"><span class="format-badge">MP4</span><div><h3>Formato de salida</h3><p>H.264/AAC · Recodificación del resultado.</p></div></div>
+                  <div class="choice-card empty-state"><span class="format-badge">MP4</span><div><h3>Formato de salida</h3><p data-output-detail>H.264/AAC · Recodificación del resultado.</p></div></div>
                 </div>
               </div>
               <div class="form-bottom"><span>El archivo original se mantiene intacto.</span><p class="form-feedback" id="trim-error" role="status" aria-live="polite"></p><button class="primary-button" type="submit" disabled>Recortar video</button></div>
@@ -266,10 +290,11 @@
                     <div class="field-group"><label for="trim-audio-end">Final</label><input id="trim-audio-end" name="end" type="text" value="" inputmode="decimal" autocomplete="off" aria-describedby="trim-audio-time-hint trim-audio-error"></div>
                   </div>
                   <p class="field-hint" id="trim-audio-time-hint">Usa segundos o HH:MM:SS.mmm. La salida será audio MP3 VBR.</p>
-                  <div class="trim-summary"><div>Selección <b data-trim-selection>—</b></div><div>Salida <b data-trim-output>—</b></div></div>
+                  <div class="media-stats trim-stats"><div class="media-stat"><small>Selección</small><b data-trim-selection>—</b></div><div class="media-stat"><small>Duración salida</small><b data-trim-output>—</b></div><div class="media-stat is-accent"><small>Tamaño estimado</small><b data-trim-size>—</b></div></div>
+                  <p class="field-hint media-estimate-note">Estimación aproximada: el archivo se recodifica, el tamaño final puede variar.</p>
                   <p class="field-hint preview-warning" data-trim-warning role="status" hidden>La selección cubre todo el archivo. Deja al menos medio segundo.</p>
                   <button class="secondary-button trim-preview-button" type="button" data-play-selection disabled>Reproducir selección</button>
-                  <div class="choice-card empty-state"><span class="format-badge">MP3</span><div><h3>Formato de salida</h3><p>Audio MP3 VBR · Recodificación del resultado.</p></div></div>
+                  <div class="choice-card empty-state"><span class="format-badge">MP3</span><div><h3>Formato de salida</h3><p data-output-detail>Audio MP3 VBR · Recodificación del resultado.</p></div></div>
                 </div>
               </div>
               <div class="form-bottom"><span>El archivo original se mantiene intacto.</span><p class="form-feedback" id="trim-audio-error" role="status" aria-live="polite"></p><button class="primary-button" type="submit" disabled>Recortar audio MP3</button></div>

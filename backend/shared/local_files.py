@@ -13,7 +13,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from starlette.types import Message, Receive, Scope, Send
 
 LocalTool = Literal["audio", "trim", "trim_audio"]
-PreviewTool = Literal["trim", "trim_audio"]
+PreviewTool = Literal["audio", "trim", "trim_audio"]
 
 
 class LocalPickRequest(BaseModel):

@@ -1,6 +1,7 @@
 import { clock } from '../../shared/time.js';
 import { parseTime } from './media.js';
 import { captureFrames, loadPeaks } from './trim-media.js';
+import { bindVolumeControls } from './media-player.js';
 import {
   clampEdge,
   coversWholeFile,
@@ -40,9 +41,6 @@ export function createTrimEditor({ form, media, onSelectionChange, onPlayError }
   const canvas = track.querySelector('canvas');
   const ruler = root.querySelector('[data-trim-ruler]');
   const clockLabel = root.querySelector('[data-trim-clock]');
-  const muteButton = root.querySelector('[data-trim-mute]');
-  const volume = root.querySelector('[data-trim-volume]');
-  const fullscreen = root.querySelector('[data-trim-fullscreen]');
   const toggles = [...root.querySelectorAll('[data-media-toggle]')];
   const playIcons = [...root.querySelectorAll('[data-play-icon]')];
   const previewButton = form.querySelector('[data-play-selection]');
@@ -361,15 +359,7 @@ export function createTrimEditor({ form, media, onSelectionChange, onPlayError }
 
   toggles.forEach(button => button.addEventListener('click', togglePlayback));
   previewButton.addEventListener('click', playPreview);
-  muteButton.addEventListener('click', () => {
-    media.muted = !media.muted;
-    muteButton.setAttribute('aria-pressed', String(media.muted));
-    muteButton.setAttribute('aria-label', media.muted ? 'Activar sonido' : 'Silenciar');
-  });
-  volume.addEventListener('input', () => {
-    media.volume = Number(volume.value) / 100;
-  });
-  fullscreen?.addEventListener('click', () => media.parentElement.requestFullscreen?.());
+  bindVolumeControls(root, media);
   form.elements.start.addEventListener('input', syncFromFields);
   form.elements.end.addEventListener('input', syncFromFields);
   [...form.querySelectorAll('input[name="mode"]')].forEach(radio => radio.addEventListener('change', paint));
@@ -388,13 +378,13 @@ export function createTrimEditor({ form, media, onSelectionChange, onPlayError }
   media.addEventListener('seeked', paintPlayback);
   new ResizeObserver(draw).observe(track);
   new MutationObserver(draw).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
-  media.volume = Number(volume.value) / 100;
   paint();
 
   return {
     load,
     reset,
     loadVisuals,
+    outputSeconds: () => (duration ? outputDuration(snapshot()) : 0),
     coversWholeFile: () => Boolean(duration) && coversWholeFile(snapshot())
   };
 }

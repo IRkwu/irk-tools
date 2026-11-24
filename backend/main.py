@@ -41,6 +41,7 @@ from .tools.mp4_to_mp3.service import extract_audio
 from .tools.trim_audio.service import trim_audio
 from .tools.trim_video.service import trim_video
 from .shared.local_files import (
+    LocalTool,
     LocalJobRequest,
     LocalPickRequest,
     PreviewResponse,
@@ -48,7 +49,8 @@ from .shared.local_files import (
     PreviewTool,
     regular_file_stat,
 )
-from .shared.ffmpeg import _find_executable, _validate_audio_source
+from .shared.ffmpeg import _find_executable, _validate_audio_source, probe_media
+from .shared.media_info import summarize_media
 from .shared.waveform import WaveformRunner
 from .tools.mp4_to_mp3.schemas import AudioOptions
 from .tools.images.schemas import ImageOptions
@@ -543,6 +545,28 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             media_type=media_type,
             headers={"Cache-Control": "no-store"},
         )
+
+    @app.get(
+        "/api/local-files/{tool}/{token}/info",
+        dependencies=[Depends(_require_same_origin)],
+    )
+    async def local_file_info(
+        tool: LocalTool, token: str, request: Request
+    ) -> dict[str, object]:
+        source = request.app.state.local_selections.resolve(tool, token)
+        if source is None:
+            raise HTTPException(status_code=404, detail=_MISSING_SELECTION)
+        if await run_in_threadpool(regular_file_stat, source) is None:
+            raise HTTPException(status_code=404, detail=_MISSING_SELECTION)
+        try:
+            metadata = await run_in_threadpool(probe_media, source, limits)
+        except MissingExecutableError as exc:
+            raise HTTPException(status_code=503, detail=str(exc)) from exc
+        except ProcessingError as exc:
+            raise HTTPException(
+                status_code=422, detail="No se pudo analizar el archivo."
+            ) from exc
+        return summarize_media(metadata)
 
     @app.get(
         "/api/local-files/trim_audio/{token}/waveform",

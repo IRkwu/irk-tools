@@ -1,9 +1,12 @@
-import { APIError, cancelJob, fetchActiveJob, fetchJob, fetchTranscript, localPreviewUrl, pickLocalFile, submitJob, submitLocalJob, waitForJob } from './shared/api.js';
+import { APIError, cancelJob, fetchActiveJob, fetchJob, fetchLocalInfo, fetchTranscript, localPreviewUrl, pickLocalFile, submitJob, submitLocalJob, waitForJob } from './shared/api.js';
 import { bindDropZone } from './shared/drop.js';
 import { changesToolOptions, isControlDisabled } from './shared/form-controls.js';
 import { collectImageOptions, formatBytes, updateImageOptionVisibility, validateImageFiles } from './features/images/images.js';
 import { collectAudioOptions, collectTrimOptions, MAX_MEDIA_BYTES, MAX_VIDEO_BYTES } from './features/media/media.js';
 import { createTrimEditor } from './features/media/trim-editor.js';
+import { createMediaPlayer } from './features/media/media-player.js';
+import { audioOutputDetail, estimateMp3Bytes, estimateTrimVideoBytes, formatChannels, mp3OutputName, trimAudioOutputDetail, videoOutputDetail } from './features/media/media-info.js';
+import { clock } from './shared/time.js';
 import { createJobProgress } from './shared/job-progress.js';
 import { forgetJob, recalledJobId, rememberJob, resumableJob } from './shared/job-resume.js';
 import { createLibrarySave } from './features/library/library-save.js';
@@ -94,6 +97,20 @@ const mediaControllers = new Map([
     previewFailed: false
   }]
 ]);
+const audioPreview = {
+  element: document.querySelector('#audio-video'),
+  previewWrap: document.querySelector('#audio-preview-wrap'),
+  warning: document.querySelector('#audio-preview-warning'),
+  previewFailed: false,
+  player: null
+};
+const previewControllers = new Map([...mediaControllers, ['audio', audioPreview]]);
+const infoRequests = new Map();
+const EMPTY_OUTPUT_DETAIL = {
+  audio: 'Audio MP3 · El resultado listo se mostrará en el panel lateral.',
+  trim: 'H.264/AAC · Recodificación del resultado.',
+  trim_audio: 'Audio MP3 VBR · Recodificación del resultado.'
+};
 const globalStatus = document.querySelector('#global-status');
 const jobProgress = createJobProgress(document.querySelector('#job-progress'));
 const jobCancelButton = document.querySelector('#job-cancel');
@@ -244,7 +261,7 @@ function renderFileList(tool) {
   if (clearButton) clearButton.hidden = state[tool].files.length === 0;
   const drop = document.querySelector(`[data-drop-zone="${tool}"]`);
   if (drop) drop.classList.toggle('has-files', state[tool].files.length > 0);
-  const media = mediaControllers.get(tool);
+  const media = previewControllers.get(tool);
   if (media) {
     media.previewWrap.classList.toggle('is-hidden', state[tool].files.length === 0);
     if (!state[tool].files.length) media.warning.classList.add('is-hidden');
@@ -328,6 +345,96 @@ function renderGenericSummary() {
   }
 }
 
+function mediaDetails(entry) {
+  const info = entry?.info ?? {};
+  return {
+    ...info,
+    width: entry?.width ?? info.width,
+    height: entry?.height ?? info.height,
+    duration: entry?.duration ?? info.duration
+  };
+}
+
+function estimateLabel(bytes) {
+  return bytes ? `≈ ${formatBytes(bytes)}` : '—';
+}
+
+function renderMediaDetails(tool) {
+  const form = forms.get(tool);
+  const entry = state[tool].files[0];
+  const details = mediaDetails(entry);
+  const detail = form.querySelector('[data-output-detail]');
+  if (tool === 'audio') {
+    const quality = form.elements.quality;
+    const channels = formatChannels(details.channels);
+    form.querySelector('[data-output-name]').textContent = entry ? mp3OutputName(entry.file.name) : 'Archivo de salida';
+    detail.textContent = entry ? audioOutputDetail(quality.selectedOptions[0].text, details) : EMPTY_OUTPUT_DETAIL.audio;
+    form.querySelector('[data-stat-duration]').textContent = entry && details.duration ? clock(details.duration) : '—';
+    form.querySelector('[data-stat-size]').textContent = estimateLabel(entry ? estimateMp3Bytes(details.duration, quality.value) : null);
+    form.querySelector('[data-stat-channels]').textContent = channels || '—';
+    form.querySelector('[data-stat-channels-box]').hidden = Boolean(entry) && !channels;
+    return;
+  }
+  const output = entry ? mediaControllers.get(tool).editor.outputSeconds() : 0;
+  const size = tool === 'trim'
+    ? estimateTrimVideoBytes(entry?.file.size, details.duration, output)
+    : estimateMp3Bytes(output, 'vbr');
+  form.querySelector('[data-trim-size]').textContent = estimateLabel(entry ? size : null);
+  if (!entry) detail.textContent = EMPTY_OUTPUT_DETAIL[tool];
+  else detail.textContent = tool === 'trim' ? videoOutputDetail(details) : trimAudioOutputDetail(details);
+}
+
+async function loadMediaInfo(tool, entry) {
+  infoRequests.get(tool)?.abort();
+  infoRequests.delete(tool);
+  if (!entry?.localToken) return;
+  const controller = new AbortController();
+  infoRequests.set(tool, controller);
+  try {
+    entry.info = await fetchLocalInfo(tool, entry.localToken, controller.signal);
+  } catch {
+    return;
+  } finally {
+    if (infoRequests.get(tool) === controller) infoRequests.delete(tool);
+  }
+  if (!entry.info || typeof entry.info !== 'object') return;
+  entry.width ??= entry.info.width;
+  entry.height ??= entry.info.height;
+  if (state[tool].files[0] === entry) {
+    renderFileList(tool);
+    render();
+  }
+}
+
+function rememberVideoSize(tool, media) {
+  const entry = state[tool].files[0];
+  if (!entry) return;
+  entry.duration = Number(media.duration);
+  if (media.videoWidth && media.videoHeight) {
+    entry.width = media.videoWidth;
+    entry.height = media.videoHeight;
+  }
+  renderFileList(tool);
+}
+
+function resetAudioPreview(sourceUrl = null) {
+  const media = audioPreview.element;
+  media.pause();
+  audioPreview.previewFailed = false;
+  audioPreview.player.reset();
+  media.removeAttribute('src');
+  if (sourceUrl) media.src = sourceUrl;
+  media.load();
+  audioPreview.warning.classList.add('is-hidden');
+}
+
+function failAudioPreview() {
+  audioPreview.previewFailed = true;
+  audioPreview.player.reset();
+  audioPreview.warning.classList.remove('is-hidden');
+  render();
+}
+
 function render() {
   const tool = state.activeTool;
   const active = state.activeJob;
@@ -355,9 +462,10 @@ function render() {
     processButton.textContent = editor && form.elements.mode.value === 'delete' ? 'Eliminar selección' : TOOL_INFO[key].action;
     processButton.disabled = state[key].files.length === 0 || Boolean(active) || pickingFile || Boolean(editor?.coversWholeFile());
     form.querySelectorAll('input:not([data-transcript-control]), select, [data-choose], [data-clear], [data-remove-file], [data-play-selection], [data-time-range], [data-media-toggle]').forEach(control => {
-      control.disabled = isControlDisabled(control, active, mediaControllers.get(key)) || (pickingFile && control.matches('[data-choose]'));
+      control.disabled = isControlDisabled(control, active, previewControllers.get(key)) || (pickingFile && control.matches('[data-choose]'));
     });
   });
+  ['audio', 'trim', 'trim_audio'].forEach(renderMediaDetails);
   transcribeTool.render(active);
   if (active) {
     const label = TOOL_INFO[active.tool].label;
@@ -440,10 +548,12 @@ function addFiles(tool, fileList) {
     else if (error) errors.push(error);
     if (accepted.length) {
       toolState.files.forEach(releaseEntry);
-      const entry = makeEntry(file, isMediaTool(tool) || tool === 'transcribe');
+      const entry = makeEntry(file, isMediaTool(tool) || tool === 'transcribe' || tool === 'audio');
       toolState.files = [entry];
       if (isMediaTool(tool)) resetMedia(tool, entry.url);
       if (tool === 'transcribe') transcribeTool.setAudio(entry.url);
+      if (tool === 'audio') resetAudioPreview(entry.url);
+      if (previewControllers.has(tool)) loadMediaInfo(tool, entry);
     }
   }
   if (accepted.length) clearResult(tool);
@@ -460,6 +570,8 @@ function clearFiles(tool) {
   const input = forms.get(tool).querySelector('.file-input');
   if (input) input.value = '';
   if (isMediaTool(tool)) resetMedia(tool);
+  if (tool === 'audio') resetAudioPreview();
+  if (previewControllers.has(tool)) loadMediaInfo(tool, null);
   if (tool === 'transcribe') transcribeTool.reset();
   renderFileList(tool);
   render();
@@ -491,10 +603,12 @@ async function chooseLocalFile(tool) {
     const picked = await pickLocalFile(tool);
     if (picked.cancelled || state.activeJob) return;
     const entry = { ...makeEntry({ name: picked.name, size: picked.size }), localToken: picked.token };
-    if (isMediaTool(tool)) entry.url = localPreviewUrl(tool, picked.token);
+    if (previewControllers.has(tool)) entry.url = localPreviewUrl(tool, picked.token);
     state[tool].files.forEach(releaseEntry);
     state[tool].files = [entry];
     if (isMediaTool(tool)) resetMedia(tool, entry.url);
+    if (tool === 'audio') resetAudioPreview(entry.url);
+    loadMediaInfo(tool, entry);
     clearResult(tool);
     setError(tool, '');
     renderFileList(tool);
@@ -538,7 +652,7 @@ async function processTool(tool) {
     id: null
   };
   state.activeJob = operation;
-  mediaControllers.forEach(({ element }) => element.pause());
+  previewControllers.forEach(({ element }) => element.pause());
   toolState.options = structuredClone(options);
   clearResult(tool);
   if (tool === 'transcribe') transcribeTool.begin();
@@ -693,7 +807,7 @@ document.addEventListener('click', event => {
     releaseEntry(entry);
     clearResult(tool);
     setError(tool, '');
-    if ((isMediaTool(tool) || tool === 'transcribe') && state[tool].files.length === 0) clearFiles(tool);
+    if ((isMediaTool(tool) || tool === 'transcribe' || tool === 'audio') && state[tool].files.length === 0) clearFiles(tool);
     else {
       renderFileList(tool);
       render();
@@ -737,6 +851,7 @@ function bindMediaController(tool) {
     }
     controller.previewFailed = false;
     controller.editor.load(duration);
+    rememberVideoSize(tool, media);
     const entry = state[tool].files[0];
     if (entry) controller.editor.loadVisuals(entry);
     controller.playButton.disabled = false;
@@ -757,6 +872,28 @@ function bindMediaController(tool) {
 
 mediaControllers.forEach((_controller, tool) => bindMediaController(tool));
 
+audioPreview.player = createMediaPlayer({
+  root: audioPreview.previewWrap,
+  media: audioPreview.element,
+  onPlayError: message => setError('audio', message)
+});
+audioPreview.element.addEventListener('loadedmetadata', () => {
+  const duration = Number(audioPreview.element.duration);
+  if (!Number.isFinite(duration) || duration <= 0) {
+    failAudioPreview();
+    return;
+  }
+  audioPreview.previewFailed = false;
+  audioPreview.player.load(duration);
+  audioPreview.warning.classList.add('is-hidden');
+  rememberVideoSize('audio', audioPreview.element);
+  render();
+});
+audioPreview.element.addEventListener('error', () => {
+  if (!state.audio.files.length) return;
+  failAudioPreview();
+});
+
 window.addEventListener('pagehide', event => {
   if (state.activeJob) {
     const operation = state.activeJob;
@@ -772,7 +909,7 @@ window.addEventListener('pagehide', event => {
     Object.values(state).forEach(toolState => {
       toolState?.files?.forEach(releaseEntry);
     });
-    mediaControllers.forEach(({ element }) => {
+    previewControllers.forEach(({ element }) => {
       element.pause();
       element.removeAttribute('src');
       element.load();
