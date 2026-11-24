@@ -89,6 +89,10 @@ export function localPreviewUrl(tool, token) {
   return `/api/local-files/${encodeURIComponent(tool)}/${encodeURIComponent(token)}/preview`;
 }
 
+export function fetchLocalWaveform(token, signal) {
+  return requestJSON(`/api/local-files/trim_audio/${encodeURIComponent(token)}/waveform`, { method: 'GET' }, signal);
+}
+
 export async function submitLocalJob(tool, token, options) {
   const data = await requestJSON('/api/jobs/local', {
     method: 'POST',

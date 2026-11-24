@@ -152,35 +152,65 @@
             </form>
 
             <form class="tool-form is-hidden" data-tool-form="trim" novalidate>
-              <div class="workflow">
+              <div class="workflow trim-workflow">
                 <div class="workflow-column">
                   <h2 class="step-heading"><span class="step-number">1</span><span>Vista previa del video</span></h2>
-                  <div class="drop-area compact-drop" data-drop-zone="trim">
-                    <span class="upload-icon" aria-hidden="true"><svg class="icon" viewBox="0 0 24 24"><path d="M12 16V4m-5 5 5-5 5 5M4 16v4h16v-4"/></svg></span>
-                    <strong>Selecciona un video MP4</strong><p>MP4 · Un archivo por recorte</p>
+                  <div class="drop-area compact-drop trim-drop" data-drop-zone="trim">
+                    <div class="trim-empty">
+                      <span class="upload-icon" aria-hidden="true"><svg class="icon" viewBox="0 0 24 24"><path d="M12 16V4m-5 5 5-5 5 5M4 16v4h16v-4"/></svg></span>
+                      <strong>Selecciona un video MP4</strong><p>MP4 · Un archivo por recorte</p>
+                      <button class="choose-button" type="button" data-choose="trim">Seleccionar archivo</button>
+                    </div>
                     <input class="visually-hidden file-input" id="trim-file" type="file" accept=".mp4,video/mp4" tabindex="-1" aria-label="Seleccionar un video MP4 para recortar" aria-describedby="trim-file-hint trim-error">
-                    <button class="choose-button" type="button" data-choose="trim">Seleccionar archivo</button>
+                    <div class="trim-file-row">
+                      <ul class="file-list single-file-list" id="trim-list" aria-label="Video seleccionado"></ul>
+                      <button class="text-button trim-replace" type="button" data-choose="trim">Cambiar</button>
+                    </div>
+                    <div class="trim-editor is-hidden" id="trim-preview-wrap" data-trim-editor>
+                      <p class="field-hint preview-warning is-hidden" id="preview-warning" role="status">No se pudo cargar la vista previa. Introduce los tiempos manualmente.</p>
+                      <div class="trim-player">
+                        <video id="trim-video" preload="metadata" aria-label="Vista previa del video seleccionado"></video>
+                        <button class="trim-player-hit" type="button" data-media-toggle aria-label="Reproducir"><span><svg class="icon icon-solid" viewBox="0 0 24 24" aria-hidden="true"><path data-play-icon d="m8 5 11 7-11 7Z"/></svg></span></button>
+                      </div>
+                      <div class="trim-surface" data-trim-surface hidden>
+                        <div class="trim-transport">
+                          <button class="trim-play" type="button" data-media-toggle aria-label="Reproducir"><svg class="icon icon-solid" viewBox="0 0 24 24" aria-hidden="true"><path data-play-icon d="m8 5 11 7-11 7Z"/></svg></button>
+                          <span class="trim-clock" data-trim-clock>00:00 / 00:00</span>
+                          <span class="trim-spacer"></span>
+                          <button class="trim-icon-button" type="button" data-trim-mute aria-label="Silenciar" aria-pressed="false"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9ZM16 9a4 4 0 0 1 0 6M18.5 6.5a8 8 0 0 1 0 11"/></svg></button>
+                          <input class="trim-volume" data-preview-control data-trim-volume type="range" min="0" max="100" value="80" aria-label="Volumen">
+                          <button class="trim-icon-button" type="button" data-trim-fullscreen aria-label="Pantalla completa"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/></svg></button>
+                        </div>
+                        <div class="trim-timeline">
+                          <div class="trim-track is-film" data-trim-track>
+                            <canvas aria-hidden="true"></canvas>
+                            <div class="trim-shade" data-trim-part="before"></div>
+                            <div class="trim-shade" data-trim-part="after"></div>
+                            <div class="trim-selection" data-trim-part="selection"></div>
+                            <div class="trim-playhead" data-trim-part="playhead"></div>
+                            <button class="trim-handle" type="button" role="slider" data-time-range="start" aria-label="Inicio de la selección"></button>
+                            <button class="trim-handle" type="button" role="slider" data-time-range="end" aria-label="Final de la selección"></button>
+                          </div>
+                          <div class="trim-ruler" data-trim-ruler aria-hidden="true"></div>
+                        </div>
+                      </div>
+                    </div>
                   </div>
                   <p class="field-hint" id="trim-file-hint">MP4 · Hasta 75 GiB por archivo. La vista previa puede no estar disponible para algunos archivos; puedes escribir los tiempos manualmente.</p>
-                  <ul class="file-list single-file-list" id="trim-list" aria-label="Video seleccionado"></ul>
-                  <div class="video-wrap is-hidden" id="trim-preview-wrap">
-                    <video id="trim-video" controls preload="metadata" aria-label="Vista previa del video seleccionado"></video>
-                    <p class="field-hint preview-warning is-hidden" id="preview-warning" role="status">No se pudo cargar la vista previa. Introduce los tiempos manualmente.</p>
-                  </div>
                 </div>
                 <div class="workflow-column options-column">
                   <h2 class="step-heading"><span class="step-number">2</span><span>Define el fragmento</span></h2>
+                  <fieldset class="trim-mode"><legend class="visually-hidden">Modo de recorte</legend><label><input class="visually-hidden" type="radio" name="mode" value="keep" checked><span>Conservar selección</span></label><label><input class="visually-hidden" type="radio" name="mode" value="delete"><span>Eliminar selección</span></label></fieldset>
+                  <p class="trim-mode-note" data-trim-note></p>
                   <div class="fields two-columns time-fields">
-                    <div class="field-group"><label for="trim-start">Inicio del fragmento</label><input id="trim-start" name="start" type="text" value="0" inputmode="decimal" autocomplete="off" aria-describedby="time-hint trim-error"></div>
-                    <div class="field-group"><label for="trim-end">Fin del fragmento</label><input id="trim-end" name="end" type="text" value="" inputmode="decimal" autocomplete="off" aria-describedby="time-hint trim-error"></div>
-                  </div>
-                  <div class="range-group">
-                    <label for="trim-start-range">Ajustar inicio <span id="trim-start-label" data-time-label="start">0 s</span></label><input id="trim-start-range" data-time-range="start" type="range" min="0" max="0" step="0.01" value="0" disabled aria-label="Ajustar punto de inicio">
-                    <label for="trim-end-range">Ajustar fin <span id="trim-end-label" data-time-label="end">Sin duración</span></label><input id="trim-end-range" data-time-range="end" type="range" min="0" max="0" step="0.01" value="0" disabled aria-label="Ajustar punto de fin">
+                    <div class="field-group"><label for="trim-start">Inicio</label><input id="trim-start" name="start" type="text" value="0" inputmode="decimal" autocomplete="off" aria-describedby="time-hint trim-error"></div>
+                    <div class="field-group"><label for="trim-end">Final</label><input id="trim-end" name="end" type="text" value="" inputmode="decimal" autocomplete="off" aria-describedby="time-hint trim-error"></div>
                   </div>
                   <p class="field-hint" id="time-hint">Usa segundos o HH:MM:SS.mmm. La salida será MP4 H.264/AAC recodificado.</p>
-                  <button class="secondary-button" type="button" id="play-selection" data-play-selection disabled>Reproducir selección</button>
-                  <div class="choice-card empty-state"><span class="format-badge">MP4</span><div><h3>Formato de salida</h3><p>H.264/AAC · Recodificación del fragmento elegido.</p></div></div>
+                  <div class="trim-summary"><div>Selección <b data-trim-selection>—</b></div><div>Salida <b data-trim-output>—</b></div></div>
+                  <p class="field-hint preview-warning" data-trim-warning role="status" hidden>La selección cubre todo el archivo. Deja al menos medio segundo.</p>
+                  <button class="secondary-button trim-preview-button" type="button" id="play-selection" data-play-selection disabled>Reproducir selección</button>
+                  <div class="choice-card empty-state"><span class="format-badge">MP4</span><div><h3>Formato de salida</h3><p>H.264/AAC · Recodificación del resultado.</p></div></div>
                 </div>
               </div>
               <p class="form-feedback" id="trim-error" role="status" aria-live="polite"></p>
@@ -188,35 +218,61 @@
             </form>
 
             <form class="tool-form is-hidden" data-tool-form="trim_audio" novalidate>
-              <div class="workflow">
+              <div class="workflow trim-workflow">
                 <div class="workflow-column">
                   <h2 class="step-heading"><span class="step-number">1</span><span>Vista previa del audio</span></h2>
-                  <div class="drop-area compact-drop" data-drop-zone="trim_audio">
-                    <span class="upload-icon" aria-hidden="true"><svg class="icon" viewBox="0 0 24 24"><path d="M12 16V4m-5 5 5-5 5 5M4 16v4h16v-4"/></svg></span>
-                    <strong>Selecciona un archivo de audio</strong><p>MP3, WAV o M4A · Un archivo por recorte</p>
+                  <div class="drop-area compact-drop trim-drop" data-drop-zone="trim_audio">
+                    <div class="trim-empty">
+                      <span class="upload-icon" aria-hidden="true"><svg class="icon" viewBox="0 0 24 24"><path d="M12 16V4m-5 5 5-5 5 5M4 16v4h16v-4"/></svg></span>
+                      <strong>Selecciona un archivo de audio</strong><p>MP3, WAV o M4A · Un archivo por recorte</p>
+                      <button class="choose-button" type="button" data-choose="trim_audio">Seleccionar archivo</button>
+                    </div>
                     <input class="visually-hidden file-input" id="trim-audio-file" type="file" accept=".mp3,.wav,.m4a,audio/mpeg,audio/wav,audio/mp4" tabindex="-1" aria-label="Seleccionar un archivo MP3, WAV o M4A para recortar" aria-describedby="trim-audio-file-hint trim-audio-error">
-                    <button class="choose-button" type="button" data-choose="trim_audio">Seleccionar archivo</button>
+                    <div class="trim-file-row">
+                      <ul class="file-list single-file-list" id="trim_audio-list" aria-label="Archivo de audio seleccionado"></ul>
+                      <button class="text-button trim-replace" type="button" data-choose="trim_audio">Cambiar</button>
+                    </div>
+                    <div class="trim-editor is-hidden" id="trim-audio-preview-wrap" data-trim-editor>
+                      <audio id="trim-audio-preview" preload="metadata" aria-label="Vista previa del audio seleccionado"></audio>
+                      <p class="field-hint preview-warning is-hidden" id="trim-audio-preview-warning" role="status">No se pudo cargar la vista previa. Introduce los tiempos manualmente.</p>
+                      <div class="trim-surface" data-trim-surface hidden>
+                        <div class="trim-transport">
+                          <button class="trim-play" type="button" data-media-toggle aria-label="Reproducir"><svg class="icon icon-solid" viewBox="0 0 24 24" aria-hidden="true"><path data-play-icon d="m8 5 11 7-11 7Z"/></svg></button>
+                          <span class="trim-clock" data-trim-clock>00:00 / 00:00</span>
+                          <span class="trim-spacer"></span>
+                          <button class="trim-icon-button" type="button" data-trim-mute aria-label="Silenciar" aria-pressed="false"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9ZM16 9a4 4 0 0 1 0 6M18.5 6.5a8 8 0 0 1 0 11"/></svg></button>
+                          <input class="trim-volume" data-preview-control data-trim-volume type="range" min="0" max="100" value="80" aria-label="Volumen">
+                        </div>
+                        <div class="trim-timeline">
+                          <div class="trim-track" data-trim-track>
+                            <canvas aria-hidden="true"></canvas>
+                            <div class="trim-shade" data-trim-part="before"></div>
+                            <div class="trim-shade" data-trim-part="after"></div>
+                            <div class="trim-selection" data-trim-part="selection"></div>
+                            <div class="trim-playhead" data-trim-part="playhead"></div>
+                            <button class="trim-handle" type="button" role="slider" data-time-range="start" aria-label="Inicio de la selección"></button>
+                            <button class="trim-handle" type="button" role="slider" data-time-range="end" aria-label="Final de la selección"></button>
+                          </div>
+                          <div class="trim-ruler" data-trim-ruler aria-hidden="true"></div>
+                        </div>
+                      </div>
+                    </div>
                   </div>
                   <p class="field-hint" id="trim-audio-file-hint">MP3, WAV o M4A · Hasta 5 GiB por archivo. Puedes escribir los tiempos si la vista previa no está disponible.</p>
-                  <ul class="file-list single-file-list" id="trim_audio-list" aria-label="Archivo de audio seleccionado"></ul>
-                  <div class="audio-wrap is-hidden" id="trim-audio-preview-wrap">
-                    <audio id="trim-audio-preview" controls preload="metadata" aria-label="Vista previa del audio seleccionado"></audio>
-                    <p class="field-hint preview-warning is-hidden" id="trim-audio-preview-warning" role="status">No se pudo cargar la vista previa. Introduce los tiempos manualmente.</p>
-                  </div>
                 </div>
                 <div class="workflow-column options-column">
                   <h2 class="step-heading"><span class="step-number">2</span><span>Define el fragmento</span></h2>
+                  <fieldset class="trim-mode"><legend class="visually-hidden">Modo de recorte</legend><label><input class="visually-hidden" type="radio" name="mode" value="keep" checked><span>Conservar selección</span></label><label><input class="visually-hidden" type="radio" name="mode" value="delete"><span>Eliminar selección</span></label></fieldset>
+                  <p class="trim-mode-note" data-trim-note></p>
                   <div class="fields two-columns time-fields">
-                    <div class="field-group"><label for="trim-audio-start">Inicio del fragmento</label><input id="trim-audio-start" name="start" type="text" value="0" inputmode="decimal" autocomplete="off" aria-describedby="trim-audio-time-hint trim-audio-error"></div>
-                    <div class="field-group"><label for="trim-audio-end">Fin del fragmento</label><input id="trim-audio-end" name="end" type="text" value="" inputmode="decimal" autocomplete="off" aria-describedby="trim-audio-time-hint trim-audio-error"></div>
-                  </div>
-                  <div class="range-group">
-                    <label for="trim-audio-start-range">Ajustar inicio <span data-time-label="start">0 s</span></label><input id="trim-audio-start-range" data-time-range="start" type="range" min="0" max="0" step="0.01" value="0" disabled aria-label="Ajustar punto de inicio del audio">
-                    <label for="trim-audio-end-range">Ajustar fin <span data-time-label="end">Sin duración</span></label><input id="trim-audio-end-range" data-time-range="end" type="range" min="0" max="0" step="0.01" value="0" disabled aria-label="Ajustar punto de fin del audio">
+                    <div class="field-group"><label for="trim-audio-start">Inicio</label><input id="trim-audio-start" name="start" type="text" value="0" inputmode="decimal" autocomplete="off" aria-describedby="trim-audio-time-hint trim-audio-error"></div>
+                    <div class="field-group"><label for="trim-audio-end">Final</label><input id="trim-audio-end" name="end" type="text" value="" inputmode="decimal" autocomplete="off" aria-describedby="trim-audio-time-hint trim-audio-error"></div>
                   </div>
                   <p class="field-hint" id="trim-audio-time-hint">Usa segundos o HH:MM:SS.mmm. La salida será audio MP3 VBR.</p>
-                  <button class="secondary-button" type="button" data-play-selection disabled>Reproducir selección</button>
-                  <div class="choice-card empty-state"><span class="format-badge">MP3</span><div><h3>Formato de salida</h3><p>Audio MP3 VBR · Recodificación del fragmento elegido.</p></div></div>
+                  <div class="trim-summary"><div>Selección <b data-trim-selection>—</b></div><div>Salida <b data-trim-output>—</b></div></div>
+                  <p class="field-hint preview-warning" data-trim-warning role="status" hidden>La selección cubre todo el archivo. Deja al menos medio segundo.</p>
+                  <button class="secondary-button trim-preview-button" type="button" data-play-selection disabled>Reproducir selección</button>
+                  <div class="choice-card empty-state"><span class="format-badge">MP3</span><div><h3>Formato de salida</h3><p>Audio MP3 VBR · Recodificación del resultado.</p></div></div>
                 </div>
               </div>
               <p class="form-feedback" id="trim-audio-error" role="status" aria-live="polite"></p>

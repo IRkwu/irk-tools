@@ -2,7 +2,8 @@ import { APIError, cancelJob, fetchTranscript, localPreviewUrl, pickLocalFile, s
 import { bindDropZone } from './shared/drop.js';
 import { changesToolOptions, isControlDisabled } from './shared/form-controls.js';
 import { collectImageOptions, formatBytes, updateImageOptionVisibility, validateImageFiles } from './features/images/images.js';
-import { collectAudioOptions, collectTrimOptions, formatTime, MAX_MEDIA_BYTES, MAX_VIDEO_BYTES, parseTime } from './features/media/media.js';
+import { collectAudioOptions, collectTrimOptions, MAX_MEDIA_BYTES, MAX_VIDEO_BYTES } from './features/media/media.js';
+import { createTrimEditor } from './features/media/trim-editor.js';
 import { createJobProgress } from './shared/job-progress.js';
 import { createLibrarySave } from './features/library/library-save.js';
 import { createLibraryView } from './features/library/library-view.js';
@@ -29,7 +30,7 @@ const TOOL_INFO = {
   trim: {
     label: 'Recortar video',
     heading: 'Recortar video',
-    intro: 'Selecciona el punto de inicio y fin para guardar un fragmento.',
+    intro: 'Marca un tramo para conservarlo o eliminarlo y guarda un MP4.',
     action: 'Recortar video',
     progressLabel: 'Recortando video',
     format: () => 'MP4'
@@ -37,7 +38,7 @@ const TOOL_INFO = {
   trim_audio: {
     label: 'Recortar audio',
     heading: 'Recortar audio',
-    intro: 'Selecciona el punto de inicio y fin para guardar un fragmento MP3.',
+    intro: 'Marca un tramo para conservarlo o eliminarlo y guarda un MP3.',
     action: 'Recortar audio MP3',
     progressLabel: 'Recortando audio',
     format: () => 'MP3'
@@ -158,7 +159,11 @@ function readRawOptions(tool) {
       skip_silence: form.elements.skip_silence.checked
     };
   } else if (isMediaTool(tool)) {
-    state[tool].options = { start: form.elements.start.value, end: form.elements.end.value };
+    state[tool].options = {
+      start: form.elements.start.value,
+      end: form.elements.end.value,
+      mode: form.elements.mode.value
+    };
   }
 }
 
@@ -332,9 +337,10 @@ function render() {
     form.classList.toggle('is-hidden', key !== tool);
     form.querySelector('.form-feedback').textContent = state[key].error;
     const processButton = form.querySelector('.primary-button');
-    processButton.textContent = TOOL_INFO[key].action;
-    processButton.disabled = state[key].files.length === 0 || Boolean(active) || pickingFile;
-    form.querySelectorAll('input:not([data-transcript-control]), select, [data-choose], [data-clear], [data-remove-file], [data-play-selection]').forEach(control => {
+    const editor = mediaControllers.get(key)?.editor;
+    processButton.textContent = editor && form.elements.mode.value === 'delete' ? 'Eliminar selección' : TOOL_INFO[key].action;
+    processButton.disabled = state[key].files.length === 0 || Boolean(active) || pickingFile || Boolean(editor?.coversWholeFile());
+    form.querySelectorAll('input:not([data-transcript-control]), select, [data-choose], [data-clear], [data-remove-file], [data-play-selection], [data-time-range], [data-media-toggle]').forEach(control => {
       control.disabled = isControlDisabled(control, active, mediaControllers.get(key)) || (pickingFile && control.matches('[data-choose]'));
     });
   });
@@ -385,25 +391,18 @@ function resetMedia(tool, sourceUrl = null) {
   const media = mediaControllers.get(tool);
   if (!media) return;
   media.element.pause();
-  delete media.element.dataset.selectionEnd;
   media.previewFailed = false;
+  const form = forms.get(tool);
+  form.elements.mode.value = 'keep';
+  media.editor.reset();
   media.element.removeAttribute('src');
   if (sourceUrl) media.element.src = sourceUrl;
   media.element.load();
   media.warning.classList.add('is-hidden');
-  const form = forms.get(tool);
   form.elements.start.value = '0';
   form.elements.end.value = '';
-  form.querySelectorAll('[data-time-range]').forEach(range => {
-    range.min = '0';
-    range.max = '0';
-    range.value = '0';
-    range.disabled = true;
-  });
-  form.querySelector('[data-time-label="start"]').textContent = formatTime(0);
-  form.querySelector('[data-time-label="end"]').textContent = 'Sin duración';
   media.playButton.disabled = true;
-  state[tool].options = { start: '0', end: '' };
+  state[tool].options = { start: '0', end: '', mode: 'keep' };
 }
 
 function addFiles(tool, fileList) {
@@ -523,6 +522,7 @@ async function processTool(tool) {
     id: null
   };
   state.activeJob = operation;
+  mediaControllers.forEach(({ element }) => element.pause());
   toolState.options = structuredClone(options);
   clearResult(tool);
   if (tool === 'transcribe') transcribeTool.begin();
@@ -561,45 +561,6 @@ async function processTool(tool) {
       render();
     }
   }
-}
-
-function syncTimeInputsFromRanges(tool) {
-  const form = forms.get(tool);
-  const start = form.querySelector('[data-time-range="start"]');
-  const end = form.querySelector('[data-time-range="end"]');
-  form.elements.start.value = String(Number(Number(start.value).toFixed(2)));
-  form.elements.end.value = String(Number(Number(end.value).toFixed(2)));
-  state[tool].options = { start: form.elements.start.value, end: form.elements.end.value };
-  clearResult(tool);
-  updateTimeLabels(tool);
-  setError(tool, '');
-  render();
-}
-
-function updateTimeLabels(tool) {
-  const form = forms.get(tool);
-  const media = mediaControllers.get(tool);
-  const start = Number(form.querySelector('[data-time-range="start"]').value);
-  const end = Number(form.querySelector('[data-time-range="end"]').value);
-  form.querySelector('[data-time-label="start"]').textContent = formatTime(start);
-  const duration = Number(media.element.duration);
-  form.querySelector('[data-time-label="end"]').textContent = Number.isFinite(duration) && duration > 0 ? formatTime(end) : 'Sin duración';
-}
-
-function updateSlidersFromText(tool) {
-  const form = forms.get(tool);
-  const media = mediaControllers.get(tool);
-  try {
-    const startValue = parseTime(form.elements.start.value);
-    const endValue = parseTime(form.elements.end.value);
-    const duration = Number(media.element.duration);
-    if (Number.isFinite(duration) && duration > 0) {
-      if (startValue >= 0 && startValue <= duration) form.querySelector('[data-time-range="start"]').value = String(startValue);
-      if (endValue >= 0 && endValue <= duration) form.querySelector('[data-time-range="end"]').value = String(endValue);
-    }
-  } catch {
-  }
-  updateTimeLabels(tool);
 }
 
 navButtons.forEach(button => button.addEventListener('click', () => setActiveTool(button.dataset.tool)));
@@ -659,24 +620,26 @@ function bindMediaController(tool) {
   const controller = mediaControllers.get(tool);
   const media = controller.element;
   const form = forms.get(tool);
+  controller.editor = createTrimEditor({
+    form,
+    media,
+    onSelectionChange: () => syncOptionChange(tool),
+    onPlayError: message => setError(tool, message)
+  });
 
   media.addEventListener('loadedmetadata', () => {
     const duration = Number(media.duration);
     if (!Number.isFinite(duration) || duration <= 0) {
       controller.previewFailed = true;
+      controller.editor.reset();
       controller.warning.classList.remove('is-hidden');
       render();
       return;
     }
     controller.previewFailed = false;
-    form.querySelectorAll('[data-time-range]').forEach(range => {
-      range.min = '0';
-      range.max = String(duration);
-      range.step = '0.01';
-      range.disabled = false;
-    });
-    if (!form.elements.end.value.trim()) form.elements.end.value = String(duration);
-    updateSlidersFromText(tool);
+    controller.editor.load(duration);
+    const entry = state[tool].files[0];
+    if (entry) controller.editor.loadVisuals(entry);
     controller.playButton.disabled = false;
     controller.warning.classList.add('is-hidden');
     readRawOptions(tool);
@@ -686,34 +649,10 @@ function bindMediaController(tool) {
   media.addEventListener('error', () => {
     if (!state[tool].files.length) return;
     controller.previewFailed = true;
+    controller.editor.reset();
     controller.warning.classList.remove('is-hidden');
-    form.querySelectorAll('[data-time-range]').forEach(range => { range.disabled = true; });
     controller.playButton.disabled = true;
     render();
-  });
-
-  form.elements.start.addEventListener('input', () => updateSlidersFromText(tool));
-  form.elements.end.addEventListener('input', () => updateSlidersFromText(tool));
-  form.querySelectorAll('[data-time-range]').forEach(range => {
-    range.addEventListener('input', () => syncTimeInputsFromRanges(tool));
-  });
-  controller.playButton.addEventListener('click', async () => {
-    try {
-      const { start, end } = collectTrimOptions(form);
-      media.currentTime = start;
-      await media.play();
-      setError(tool, '');
-      media.dataset.selectionEnd = String(end);
-    } catch (error) {
-      setError(tool, error.message || 'No se pudo reproducir la selección.', ['start', 'end']);
-    }
-  });
-  media.addEventListener('timeupdate', () => {
-    const selectionEnd = Number(media.dataset.selectionEnd);
-    if (Number.isFinite(selectionEnd) && media.currentTime >= selectionEnd) {
-      media.pause();
-      delete media.dataset.selectionEnd;
-    }
   });
 }
 

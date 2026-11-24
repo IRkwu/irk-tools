@@ -1,9 +1,9 @@
 export function changesToolOptions(target) {
-  return !target.closest('.file-input, [data-transcript-control]');
+  return !target.closest('.file-input, [data-transcript-control], [data-preview-control]');
 }
 
 export function isControlDisabled(control, activeJob, mediaController) {
-  if (control.matches('[data-play-selection]')) {
+  if (control.matches('[data-play-selection]') || control.matches('[data-media-toggle]')) {
     const duration = mediaController ? Number(mediaController.element.duration) : NaN;
     return Boolean(activeJob) || !Number.isFinite(duration) || duration <= 0;
   }

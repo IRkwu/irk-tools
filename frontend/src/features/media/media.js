@@ -1,3 +1,5 @@
+import { meetsMinimumSelection } from './trim-logic.js';
+
 export const MAX_MEDIA_BYTES = 5 * 1024 ** 3;
 export const MAX_VIDEO_BYTES = 75 * 1024 ** 3;
 
@@ -15,17 +17,6 @@ export function parseTime(value) {
   throw new Error('Usa segundos o HH:MM:SS.mmm.');
 }
 
-export function formatTime(seconds) {
-  if (!Number.isFinite(seconds) || seconds < 0) return '—';
-  if (seconds < 60) return `${new Intl.NumberFormat('es-CL', { maximumFractionDigits: 2 }).format(seconds)} s`;
-  const whole = Math.floor(seconds);
-  const hours = Math.floor(whole / 3600);
-  const minutes = Math.floor((whole % 3600) / 60);
-  const rest = seconds % 60;
-  const sec = rest.toFixed(2).padStart(5, '0');
-  return `${String(hours).padStart(2, '0')}:${String(minutes).padStart(2, '0')}:${sec}`;
-}
-
 export function collectAudioOptions(form) {
   return { quality: form.elements.quality.value };
 }
@@ -36,5 +27,8 @@ export function collectTrimOptions(form) {
   if (start < 0 || end < 0 || start >= end) {
     throw new Error('El inicio debe ser igual o mayor que 0 y menor que el fin.');
   }
-  return { start, end };
+  if (!meetsMinimumSelection(start, end)) {
+    throw new Error('La selección debe durar al menos 0,1 s.');
+  }
+  return { start, end, mode: form.elements.mode?.value ?? 'keep' };
 }
