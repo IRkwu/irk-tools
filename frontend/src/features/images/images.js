@@ -1,5 +1,28 @@
 const IMAGE_EXTENSIONS = new Set(['.png', '.jpg', '.jpeg', '.webp']);
 
+export const IMAGE_FORMATS = [
+  { id: 'png', name: 'PNG', description: 'Sin pérdida · Transparencia', light: 1, fidelity: 3 },
+  { id: 'webp', name: 'WebP', description: 'Liviano · Transparencia', light: 3, fidelity: 2 },
+  { id: 'jpg', name: 'JPG', description: 'Compatible · Sin transparencia', light: 2, fidelity: 2 }
+];
+
+const FORMAT_FACTORS = { png: 0.95, webp: 0.34, jpg: 0.5 };
+
+export function estimateImageBytes(files, options) {
+  const total = files.reduce((sum, file) => sum + file.size, 0);
+  const quality = options.format === 'png' ? 1 : 0.35 + (options.quality / 100) * 0.9;
+  const scale = options.size_mode === 'scale' ? (options.scale / 100) ** 2 : 1;
+  return total * FORMAT_FACTORS[options.format] * quality * scale;
+}
+
+export function imageOutputName(files, format) {
+  if (files.length === 0) return 'Imágenes convertidas';
+  if (files.length > 1) return 'imagenes.zip';
+  const name = files[0].name;
+  const dot = name.lastIndexOf('.');
+  return `${dot > 0 ? name.slice(0, dot) : name}.${format}`;
+}
+
 export function formatBytes(bytes) {
   if (!Number.isFinite(bytes) || bytes < 0) return 'Tamaño desconocido';
   if (bytes < 1024) return `${bytes} B`;
@@ -41,7 +64,7 @@ export function validateImageFiles(files, existingCount = 0, existingBytes = 0) 
 
 export function collectImageOptions(form) {
   const format = form.elements.format.value;
-  const sizeMode = form.elements.size_mode.value;
+  const sizeMode = form.elements.resize.checked ? 'scale' : 'original';
   const quality = Number(form.elements.quality.value);
   const scale = Number(form.elements.scale.value);
   const options = {
@@ -61,7 +84,7 @@ export function collectImageOptions(form) {
 
 export function updateImageOptionVisibility(form) {
   const format = form.elements.format.value;
-  const sizeMode = form.elements.size_mode.value;
+  const sizeMode = form.elements.resize.checked ? 'scale' : 'original';
   const quality = form.elements.quality;
   const scale = form.elements.scale;
   const qualityOutput = form.querySelector('#image-quality-output');
@@ -72,4 +95,10 @@ export function updateImageOptionVisibility(form) {
   scale.setAttribute('aria-valuetext', `${scale.value} %`);
   form.querySelector('#quality-group').hidden = format === 'png';
   form.querySelector('#scale-fields').hidden = sizeMode !== 'scale';
+  form.querySelector('#image-resize-detail').textContent = sizeMode === 'scale'
+    ? `Escala ${scale.value} % · conserva la proporción`
+    : 'Conserva el tamaño original';
+  form.querySelectorAll('[data-scale-preset]').forEach(button => {
+    button.setAttribute('aria-pressed', String(button.dataset.scalePreset === scale.value));
+  });
 }

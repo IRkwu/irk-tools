@@ -1,5 +1,5 @@
 import { activeSegmentIndex, clock, countWords, describeProcessor, estimateTranscriptionSeconds, formatElapsed, formatEstimate, fullText, splitMatches, TRANSCRIBE_MODELS, transcribeOutputDetail, transcriptOutputName } from './transcription.js';
-import { createModelPicker } from './model-picker.js';
+import { createOptionPicker } from '../../shared/option-picker.js';
 import { createTranscribeWave } from './transcribe-wave.js';
 import { activeEntry, buildTimeline, followRow } from '../../shared/karaoke.js';
 import { bindVolumeControls } from '../../shared/media-controls.js';
@@ -83,7 +83,14 @@ export function createTranscribeTool({ form, requestRender, fetchSegments, fetch
       syncPlayer();
     }
   });
-  const picker = createModelPicker({ root: byId('transcribe-model-picker'), models: TRANSCRIBE_MODELS });
+  const picker = createOptionPicker({
+    root: byId('transcribe-model-picker'),
+    options: TRANSCRIBE_MODELS,
+    inputName: 'model',
+    idPrefix: 'transcribe-model',
+    meters: [{ key: 'speed', label: 'Velocidad' }, { key: 'accuracy', label: 'Precisión' }],
+    label: 'Modelo'
+  });
   bindVolumeControls(player, audio);
 
   const wordObserver = new IntersectionObserver(entries => {
