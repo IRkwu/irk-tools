@@ -106,15 +106,10 @@ h1 { margin: 0 0 7px; font-size: clamp(25px, 2.3vw, 34px); line-height: 1.15; le
 .is-hidden, [hidden] { display: none !important; }
 .workflow { display: grid; grid-template-columns: minmax(0, 1.08fr) minmax(0, .92fr); gap: 24px; }
 .workflow-column { min-width: 0; }
-.image-selection-column { display: flex; flex-direction: column; }
-.image-selection-column .image-drop-area { flex: 1 1 auto; }
 .step-heading { display: flex; align-items: center; gap: 10px; margin: 0 0 15px; font-size: 16px; font-weight: 680; }
 .step-number { display: grid; place-items: center; flex: none; width: 27px; height: 27px; border-radius: 50%; background: var(--surface-selected); color: var(--accent-text); font-size: 13px; }
 .drop-area { min-height: 236px; padding: 20px; display: flex; flex-direction: column; align-items: center; justify-content: center; border: 1.5px dashed var(--dash); border-radius: 9px; background: var(--surface-soft); text-align: center; transition: background-color .15s ease, border-color .15s ease; }
 .drop-area.is-dragging { border-color: var(--accent); background: var(--surface-selected); }
-.drop-area.image-drop-area { min-height: 150px; padding: 10px 16px; }
-.drop-area.image-drop-area .upload-icon { width: 34px; height: 34px; margin-bottom: 7px; }
-.drop-area.image-drop-area p { margin: 4px 0 8px; }
 .upload-icon { width: 43px; height: 43px; display: grid; place-items: center; margin-bottom: 13px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); color: var(--accent); }
 .drop-area strong { font-size: 15px; font-weight: 600; }
 .drop-area p { margin: 7px 0 15px; color: var(--subtle); font-size: 13px; }
@@ -146,35 +141,6 @@ input[readonly] { color: var(--muted); }
 .remove-file, .text-button { min-height: 44px; padding: 0 8px; border: 0; border-radius: 6px; background: transparent; color: var(--accent-text); font-size: 12px; }
 .remove-file:hover, .text-button:hover { background: var(--surface-selected); }
 .clear-files { margin-top: 5px; }
-.image-gallery { margin-top: 22px; padding-top: 19px; border-top: 1px solid var(--line); }
-.image-gallery-heading { display: flex; align-items: center; justify-content: space-between; gap: 14px; }
-.image-gallery-heading h2 { margin: 0; font-size: 16px; font-weight: 680; }
-.image-gallery-count { margin: 5px 0 0; color: var(--subtle); font-size: 13px; line-height: 1.4; }
-.image-clear-button { min-height: 44px; margin: 0; padding: 0 12px; border: 1px solid var(--line); border-radius: 7px; background: var(--surface); color: var(--accent-text); font-size: 13px; font-weight: 620; }
-.image-clear-button:hover { background: var(--surface-selected); }
-.image-gallery-scroll { max-height: 440px; margin-top: 12px; overflow: auto; overscroll-behavior: contain; border-radius: 8px; container-type: inline-size; }
-.image-gallery-list { grid-template-columns: minmax(0, 1fr); gap: 8px; margin: 0; padding: 0 4px 0 0; }
-.image-gallery-list .file-item { position: relative; grid-template-columns: 34px minmax(0, 1fr); grid-template-rows: 34px auto; align-items: center; min-height: 68px; gap: 8px; padding: 8px; }
-.image-gallery-list .file-thumb { width: 34px; height: 34px; }
-.image-gallery-list .file-copy { grid-column: 2; grid-row: 1; min-width: 0; padding: 1px 44px 0 0; }
-.image-gallery-list .file-copy strong { font-size: 13px; }
-.image-gallery-list .file-meta { grid-column: 1 / -1; grid-row: 2; min-width: 0; margin: 0; color: var(--subtle); font-size: 11px; line-height: 1.3; white-space: nowrap; }
-.image-gallery-list .remove-file { position: absolute; top: 2px; right: 2px; display: grid; place-items: center end; width: 44px; height: 44px; min-height: 44px; padding: 0 3px 0 0; background: transparent; }
-.image-gallery-list .remove-file:hover { background: transparent; }
-.image-gallery-list .remove-file-icon { display: grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; font-size: 17px; font-weight: 500; line-height: 1; transition: background-color .12s ease; }
-.image-gallery-list .remove-file:hover .remove-file-icon { background: var(--surface-selected); }
-@container (min-width: 415px) {
-  .image-gallery-list { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-}
-@container (min-width: 625px) {
-  .image-gallery-list { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-}
-@container (min-width: 840px) {
-  .image-gallery-list { grid-template-columns: repeat(4, minmax(0, 1fr)); }
-}
-@container (min-width: 1050px) {
-  .image-gallery-list { grid-template-columns: repeat(5, minmax(0, 1fr)); }
-}
 .empty-state { display: flex; align-items: center; gap: 11px; }
 .empty-state h3 { margin: 0; color: var(--muted); font-size: 13px; font-weight: 650; }
 .empty-state p { margin: 5px 0 0; color: var(--subtle); font-size: 12px; line-height: 1.5; }
@@ -402,6 +368,7 @@ input[type="range"].trim-volume { width: 86px; min-height: 24px; margin: 0; }
 .media-stat { min-width: 0; padding: 9px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); }
 .media-stat small { display: block; color: var(--subtle); font-size: 11px; line-height: 1.3; }
 .media-stat b { display: block; margin-top: 3px; color: var(--text); font-size: 13px; font-weight: 650; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+[data-image-stat] { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .media-stat.is-accent { border-color: color-mix(in srgb, var(--accent) 45%, var(--line)); background: var(--accent-soft); }
 .media-stat.is-accent b { color: var(--accent-text); }
 .trim-stats { margin: 14px 0 6px; }
@@ -475,7 +442,6 @@ input[type="range"].media-seek { order: 1; flex: 1 1 100%; min-height: 24px; mar
   .file-item { grid-template-columns: 42px minmax(0, 1fr) auto; gap: 8px; }
   .file-thumb { width: 42px; height: 42px; }
   .remove-file { padding-inline: 6px; }
-  .image-selection-column .image-drop-area { flex: 0 0 auto; }
   .segment { grid-template-columns: 50px minmax(0, 1fr); gap: 4px; }
   .segment p { font-size: 14px; }
   .processing-line { margin-left: 57px; }
@@ -492,5 +458,39 @@ input[type="range"].media-seek { order: 1; flex: 1 1 100%; min-height: 24px; mar
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { scroll-behavior: auto !important; transition-duration: .01ms !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; }
   .word { transition: none; }
-  .model-chevron, .switch-input, .switch-input::after { transition: none; }
+  .model-chevron, .switch-input, .switch-input::after, .image-tile .remove-file { transition: none; }
 }
+html { scrollbar-color: var(--dash) var(--page); }
+body { scrollbar-color: var(--dash) transparent; }
+.image-drop.has-files { align-items: stretch; justify-content: flex-start; padding: 12px; text-align: left; }
+.image-drop.has-files .image-empty, .image-drop:not(.has-files) .image-batch { display: none; }
+.image-empty { display: flex; flex-direction: column; align-items: center; }
+.image-batch { display: grid; gap: 12px; min-width: 0; }
+.image-batch-row { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.image-batch-icon { width: 42px; height: 42px; flex: none; display: grid; place-items: center; border-radius: 6px; background: var(--surface-selected); color: var(--badge-text); }
+.image-batch-copy { flex: 1; min-width: 0; }
+.image-batch-copy strong { display: block; font-size: 13px; font-weight: 650; }
+.image-batch-copy small { display: block; margin-top: 3px; color: var(--subtle); font-size: 12px; }
+.image-grid-scroll { max-height: 296px; margin-right: -4px; padding-right: 4px; overflow: auto; overscroll-behavior: contain; scrollbar-width: thin; }
+.image-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 8px; margin: 0; padding: 0; list-style: none; }
+.image-tile { position: relative; min-width: 0; overflow: hidden; border: 1px solid var(--line); border-radius: 7px; background: var(--surface); }
+.image-tile:has([aria-pressed="true"]) { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.image-tile-hit { display: block; width: 100%; padding: 0; border: 0; background: none; color: inherit; text-align: left; }
+.image-tile-hit:focus-visible { box-shadow: inset 0 0 0 2px var(--accent); }
+.image-tile-thumb { display: block; aspect-ratio: 4 / 3; background: var(--surface-selected); }
+.image-tile-thumb img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.image-tile-copy { display: block; padding: 6px 7px 7px; }
+.image-tile-copy strong { display: block; overflow: hidden; font-size: 11.5px; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.image-tile-copy small { display: block; margin-top: 2px; color: var(--subtle); font-size: 10.5px; font-variant-numeric: tabular-nums; }
+.image-tile-chip { position: absolute; top: 5px; left: 5px; padding: 2px 5px; border-radius: 4px; background: rgb(0 0 0 / .55); color: #fff; font-size: 9px; font-weight: 650; letter-spacing: .04em; pointer-events: none; }
+.image-tile .remove-file { position: absolute; top: 0; right: 0; width: 34px; height: 34px; min-height: 34px; display: grid; place-items: center; padding: 0; background: transparent; opacity: 0; transition: opacity .12s ease; }
+.image-tile:hover .remove-file, .image-tile .remove-file:focus-visible { opacity: 1; }
+.image-tile .remove-file:hover { background: transparent; }
+.image-tile .remove-file-icon { display: grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; background: rgb(0 0 0 / .55); color: #fff; font-size: 15px; line-height: 1; }
+.image-tile .remove-file:focus-visible .remove-file-icon { box-shadow: 0 0 0 2px var(--accent); }
+.image-block { margin-top: 16px; }
+.scale-presets { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+.scale-presets button { min-height: 32px; padding: 0 11px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface); color: var(--muted); font-size: 12px; font-weight: 600; }
+.scale-presets button[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-soft); color: var(--accent-text); }
+.scale-presets button:disabled { cursor: not-allowed; opacity: .58; }
+@media (hover: none) { .image-tile .remove-file { opacity: 1; } }

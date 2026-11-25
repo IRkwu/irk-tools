@@ -11,6 +11,7 @@ import { createJobProgress } from './shared/job-progress.js';
 import { forgetJob, recalledJobId, rememberJob, resumableJob } from './shared/job-resume.js';
 import { createLibrarySave } from './features/library/library-save.js';
 import { createLibraryView } from './features/library/library-view.js';
+import { createImagesTool } from './features/images/images-tool.js';
 import { createTranscribeTool } from './features/transcribe/transcribe-tool.js';
 import { collectTranscribeOptions } from './features/transcribe/transcription.js';
 
@@ -65,7 +66,7 @@ const LIBRARY_INFO = {
 
 const state = {
   images: {
-    files: [], options: { format: 'png', quality: 85, size_mode: 'original', scale: 100 }, result: null, error: '', errorTone: 'error'
+    files: [], options: { format: 'png', quality: 85, size_mode: 'original', scale: 50 }, result: null, error: '', errorTone: 'error'
   },
   audio: { files: [], options: { quality: 'vbr' }, result: null, error: '', errorTone: 'error' },
   trim: { files: [], options: { start: 0, end: null }, result: null, error: '', errorTone: 'error' },
@@ -81,6 +82,7 @@ const libraryNav = document.querySelector('[data-library-nav]');
 const toolsView = document.querySelector('#tools-view');
 const libraryRoot = document.querySelector('#library-view');
 const forms = new Map([...document.querySelectorAll('[data-tool-form]')].map(form => [form.dataset.toolForm, form]));
+const imagesTool = createImagesTool({ form: forms.get('images') });
 const mediaControllers = new Map([
   ['trim', {
     element: document.querySelector('#trim-video'),
@@ -146,6 +148,17 @@ function isMediaTool(tool) {
   return mediaControllers.has(tool);
 }
 
+let imageRefreshFrame = 0;
+
+function scheduleImageRefresh() {
+  if (imageRefreshFrame) return;
+  imageRefreshFrame = requestAnimationFrame(() => {
+    imageRefreshFrame = 0;
+    renderFileList('images');
+    render();
+  });
+}
+
 function makeEntry(file, withPreview = false) {
   const entry = { file, url: withPreview ? URL.createObjectURL(file) : null, width: null, height: null };
   if (entry.url && file.type.startsWith('image/')) {
@@ -153,7 +166,7 @@ function makeEntry(file, withPreview = false) {
     probe.onload = () => {
       entry.width = probe.naturalWidth;
       entry.height = probe.naturalHeight;
-      if (state.images.files.includes(entry)) renderFileList('images');
+      if (state.images.files.includes(entry)) scheduleImageRefresh();
     };
     probe.src = entry.url;
   }
@@ -174,7 +187,7 @@ function readRawOptions(tool) {
     state.images.options = {
       format: form.elements.format.value,
       quality: form.elements.quality.value,
-      size_mode: form.elements.size_mode.value,
+      size_mode: form.elements.resize.checked ? 'scale' : 'original',
       scale: form.elements.scale.value
     };
   } else if (tool === 'audio') {
@@ -212,6 +225,12 @@ function entryMeta(entry, tool) {
 }
 
 function renderFileList(tool) {
+  if (tool === 'images') {
+    imagesTool.renderFiles(state.images.files);
+    const imagesDrop = document.querySelector('[data-drop-zone="images"]');
+    imagesDrop.classList.toggle('has-files', state.images.files.length > 0);
+    return;
+  }
   const list = document.querySelector(`#${tool}-list`);
   if (!list) return;
   list.replaceChildren();
@@ -220,17 +239,10 @@ function renderFileList(tool) {
     item.className = 'file-item';
     const thumb = document.createElement('span');
     thumb.className = 'file-thumb';
-    if (tool === 'images' && entry.url) {
-      const image = document.createElement('img');
-      image.src = entry.url;
-      image.alt = '';
-      thumb.append(image);
-    } else {
-      thumb.textContent = tool === 'images' || tool === 'trim_audio' || tool === 'transcribe'
-        ? entry.file.name.split('.').pop().toUpperCase()
-        : 'MP4';
-      thumb.setAttribute('aria-hidden', 'true');
-    }
+    thumb.textContent = tool === 'trim_audio' || tool === 'transcribe'
+      ? entry.file.name.split('.').pop().toUpperCase()
+      : 'MP4';
+    thumb.setAttribute('aria-hidden', 'true');
     const copy = document.createElement('span');
     copy.className = 'file-copy';
     const name = document.createElement('strong');
@@ -246,25 +258,11 @@ function renderFileList(tool) {
     remove.dataset.removeFile = tool;
     remove.dataset.entryIndex = String(state[tool].files.indexOf(entry));
     remove.setAttribute('aria-label', `Quitar ${entry.file.name}`);
-    if (tool === 'images') {
-      const removeIcon = document.createElement('span');
-      removeIcon.className = 'remove-file-icon';
-      removeIcon.setAttribute('aria-hidden', 'true');
-      removeIcon.textContent = '×';
-      remove.append(removeIcon);
-      item.append(thumb, copy, meta);
-    } else {
-      copy.append(meta);
-      remove.textContent = 'Quitar';
-      item.append(thumb, copy);
-    }
+    copy.append(meta);
+    remove.textContent = 'Quitar';
+    item.append(thumb, copy);
     item.append(remove);
     list.append(item);
-  }
-  if (tool === 'images') {
-    const count = state.images.files.length;
-    const countLabel = document.querySelector('#images-count');
-    if (countLabel) countLabel.textContent = `${count} ${count === 1 ? 'imagen' : 'imágenes'}`;
   }
   const clearButton = document.querySelector(`[data-clear="${tool}"]`);
   if (clearButton) clearButton.hidden = state[tool].files.length === 0;
@@ -444,6 +442,15 @@ function failAudioPreview() {
   render();
 }
 
+function imageSummaryOptions(form) {
+  return {
+    format: form.elements.format.value,
+    quality: Number(form.elements.quality.value),
+    size_mode: form.elements.resize.checked ? 'scale' : 'original',
+    scale: Number(form.elements.scale.value)
+  };
+}
+
 function render() {
   const tool = state.activeTool;
   const active = state.activeJob;
@@ -468,12 +475,16 @@ function render() {
     feedback.classList.toggle('is-info', state[key].errorTone === 'info');
     const processButton = form.querySelector('.primary-button');
     const editor = mediaControllers.get(key)?.editor;
-    processButton.textContent = editor && form.elements.mode.value === 'delete' ? 'Eliminar selección' : TOOL_INFO[key].action;
+    processButton.textContent = key === 'images'
+      ? imagesTool.actionLabel(state.images.files.length)
+      : editor && form.elements.mode.value === 'delete' ? 'Eliminar selección' : TOOL_INFO[key].action;
     processButton.disabled = state[key].files.length === 0 || Boolean(active) || pickingFile || Boolean(editor?.coversWholeFile());
     form.querySelectorAll('input:not([data-transcript-control]), select, [data-choose], [data-clear], [data-remove-file], [data-play-selection], [data-time-range], [data-media-toggle]').forEach(control => {
       control.disabled = isControlDisabled(control, active, previewControllers.get(key)) || (pickingFile && control.matches('[data-choose]'));
     });
   });
+  imagesTool.renderSummary(state.images.files, imageSummaryOptions(forms.get('images')));
+  imagesTool.setDisabled(Boolean(active));
   ['audio', 'trim', 'trim_audio'].forEach(renderMediaDetails);
   transcribeTool.render(active);
   if (active) {
