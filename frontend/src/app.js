@@ -5,7 +5,8 @@ import { collectImageOptions, formatBytes, updateImageOptionVisibility, validate
 import { collectAudioOptions, collectTrimOptions, MAX_MEDIA_BYTES, MAX_VIDEO_BYTES } from './features/media/media.js';
 import { createTrimEditor } from './features/media/trim-editor.js';
 import { createMediaPlayer } from './features/media/media-player.js';
-import { audioOutputDetail, estimateMp3Bytes, estimateTrimVideoBytes, formatChannels, mp3OutputName, trimAudioOutputDetail, videoOutputDetail } from './features/media/media-info.js';
+import { estimateMp3Bytes, estimateTrimVideoBytes, trimAudioOutputDetail, videoOutputDetail } from './features/media/media-info.js';
+import { createAudioControls } from './features/media/audio-controls.js';
 import { clock } from './shared/time.js';
 import { createJobProgress } from './shared/job-progress.js';
 import { forgetJob, recalledJobId, rememberJob, resumableJob } from './shared/job-resume.js';
@@ -25,12 +26,12 @@ const TOOL_INFO = {
     format: options => options.format.toUpperCase()
   },
   audio: {
-    label: 'MP4 a MP3',
-    heading: 'Convertir MP4 a MP3',
-    intro: 'Extrae el audio de un video y guárdalo como archivo MP3.',
-    action: 'Extraer audio MP3',
+    label: 'Extraer audio',
+    heading: 'Extraer el audio de un video',
+    intro: 'Guarda el audio de un MP4 como MP3, M4A o WAV.',
+    action: 'Extraer audio',
     progressLabel: 'Extrayendo audio',
-    format: () => 'MP3'
+    format: options => (options.format ?? 'mp3').toUpperCase()
   },
   trim: {
     label: 'Recortar video',
@@ -68,7 +69,7 @@ const state = {
   images: {
     files: [], options: { format: 'png', quality: 85, size_mode: 'original', scale: 50 }, result: null, error: '', errorTone: 'error'
   },
-  audio: { files: [], options: { quality: 'vbr' }, result: null, error: '', errorTone: 'error' },
+  audio: { files: [], options: { format: 'mp3', quality: 'vbr' }, result: null, error: '', errorTone: 'error' },
   trim: { files: [], options: { start: 0, end: null }, result: null, error: '', errorTone: 'error' },
   trim_audio: { files: [], options: { start: 0, end: null }, result: null, error: '', errorTone: 'error' },
   transcribe: { files: [], options: { model: 'small', language: 'es', skip_silence: true }, result: null, error: '', errorTone: 'error' },
@@ -83,6 +84,7 @@ const toolsView = document.querySelector('#tools-view');
 const libraryRoot = document.querySelector('#library-view');
 const forms = new Map([...document.querySelectorAll('[data-tool-form]')].map(form => [form.dataset.toolForm, form]));
 const imagesTool = createImagesTool({ form: forms.get('images') });
+const audioControls = createAudioControls({ form: forms.get('audio'), clock, formatBytes });
 const mediaControllers = new Map([
   ['trim', {
     element: document.querySelector('#trim-video'),
@@ -109,7 +111,6 @@ const audioPreview = {
 const previewControllers = new Map([...mediaControllers, ['audio', audioPreview]]);
 const infoRequests = new Map();
 const EMPTY_OUTPUT_DETAIL = {
-  audio: 'Audio MP3 · El resultado listo se mostrará en el panel lateral.',
   trim: 'H.264/AAC · Recodificación del resultado.',
   trim_audio: 'Audio MP3 VBR · Recodificación del resultado.'
 };
@@ -191,7 +192,7 @@ function readRawOptions(tool) {
       scale: form.elements.scale.value
     };
   } else if (tool === 'audio') {
-    state.audio.options = { quality: form.elements.quality.value };
+    state.audio.options = collectAudioOptions(form);
   } else if (tool === 'transcribe') {
     state.transcribe.options = {
       model: form.elements.model.value,
@@ -372,14 +373,7 @@ function renderMediaDetails(tool) {
   const details = mediaDetails(entry);
   const detail = form.querySelector('[data-output-detail]');
   if (tool === 'audio') {
-    const quality = form.elements.quality;
-    const channels = formatChannels(details.channels);
-    form.querySelector('[data-output-name]').textContent = entry ? mp3OutputName(entry.file.name) : 'Archivo de salida';
-    detail.textContent = entry ? audioOutputDetail(quality.selectedOptions[0].text, details) : EMPTY_OUTPUT_DETAIL.audio;
-    form.querySelector('[data-stat-duration]').textContent = entry && details.duration ? clock(details.duration) : '—';
-    form.querySelector('[data-stat-size]').textContent = estimateLabel(entry ? estimateMp3Bytes(details.duration, quality.value) : null);
-    form.querySelector('[data-stat-channels]').textContent = channels || '—';
-    form.querySelector('[data-stat-channels-box]').hidden = Boolean(entry) && !channels;
+    audioControls.render(entry, details);
     return;
   }
   const output = entry ? mediaControllers.get(tool).editor.outputSeconds() : 0;
@@ -485,6 +479,7 @@ function render() {
   });
   imagesTool.renderSummary(state.images.files, imageSummaryOptions(forms.get('images')));
   imagesTool.setDisabled(Boolean(active));
+  audioControls.setDisabled(Boolean(active));
   ['audio', 'trim', 'trim_audio'].forEach(renderMediaDetails);
   transcribeTool.render(active);
   if (active) {

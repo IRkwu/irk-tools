@@ -64,4 +64,5 @@ def summarize_media(metadata: dict[str, Any]) -> dict[str, Any]:
         "audio_codec": codec if isinstance(codec, str) and codec else None,
         "sample_rate": _positive_int(audio.get("sample_rate")),
         "channels": _positive_int(audio.get("channels")),
+        "audio_bitrate": _positive_int(audio.get("bit_rate")),
     }

@@ -229,6 +229,18 @@ html[data-theme="cafe"] .primary-button.is-quiet { color: var(--accent-text); }
 .switch-input:checked { background: var(--accent); }
 .switch-input:checked::after { left: 21px; }
 .switch-input:disabled { cursor: not-allowed; opacity: .58; }
+.audio-quality { margin-top: 16px; }
+.quality-segments { display: grid; grid-auto-columns: minmax(0, 1fr); grid-auto-flow: column; gap: 4px; padding: 4px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface-soft); }
+.quality-segments label { position: relative; display: grid; place-content: center; min-height: 44px; padding: 4px 6px; border-radius: 6px; color: var(--muted); font-size: 13px; font-weight: 620; line-height: 1.2; text-align: center; cursor: pointer; }
+.quality-segments label small { display: block; margin-top: 1px; color: var(--subtle); font-size: 10.5px; font-weight: 500; }
+.quality-segments input { position: absolute; opacity: 0; pointer-events: none; }
+.quality-segments label:has(input:checked) { background: var(--surface); color: var(--accent-text); box-shadow: 0 1px 2px rgb(0 0 0 / .12); }
+.quality-segments label:has(input:focus-visible) { box-shadow: 0 0 0 2px var(--accent); }
+.quality-segments label:has(input:disabled) { background: transparent; box-shadow: none; color: var(--muted); cursor: not-allowed; opacity: .45; }
+.copy-note { display: flex; align-items: flex-start; gap: 9px; margin: 10px 0 0; padding: 9px 11px; border: 1px solid var(--dash); border-radius: 8px; background: var(--accent-soft); color: var(--accent-text); font-size: 12px; line-height: 1.45; }
+.copy-note .icon { width: 16px; height: 16px; flex: none; margin-top: 1px; }
+.copy-note strong { font-weight: 650; }
+.audio-note { margin-top: 12px; }
 .device-card { display: grid; grid-template-columns: 40px minmax(0, 1fr) auto; align-items: center; gap: 11px; margin-top: 14px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); }
 .device-icon { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 7px; background: var(--accent-soft); color: var(--accent); }
 .device-copy { min-width: 0; }

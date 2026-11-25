@@ -18,7 +18,9 @@ export function parseTime(value) {
 }
 
 export function collectAudioOptions(form) {
-  return { quality: form.elements.quality.value };
+  const format = form.elements.format.value;
+  const quality = form.elements.quality?.value;
+  return format === 'wav' || !quality ? { format } : { format, quality };
 }
 
 export function collectTrimOptions(form) {

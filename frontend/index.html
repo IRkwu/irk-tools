@@ -19,7 +19,7 @@
           <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="8" cy="8" r="1.5"/><path d="m3 16 5-5 5 5 3-3 5 5"/></svg>Imágenes
         </button>
         <button class="nav-button" type="button" data-tool="audio" aria-current="false">
-          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18V5l11-2v13M9 8l11-2"/><ellipse cx="6" cy="18" rx="3" ry="3"/><ellipse cx="17" cy="16" rx="3" ry="3"/></svg>MP4 a MP3
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18V5l11-2v13M9 8l11-2"/><ellipse cx="6" cy="18" rx="3" ry="3"/><ellipse cx="17" cy="16" rx="3" ry="3"/></svg>Extraer audio
         </button>
         <button class="nav-button" type="button" data-tool="trim" aria-current="false">
           <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="6" r="3"/><circle cx="5" cy="18" r="3"/><path d="m8 8 13 13M8 16 21 3"/></svg>Recortar video
@@ -165,16 +165,23 @@
                 </div>
                 <div class="workflow-column options-column">
                   <h2 class="step-heading"><span class="step-number">2</span><span>Configura el audio</span></h2>
-                  <div class="fields two-columns">
-                    <div class="field-group"><label for="audio-quality">Calidad de audio</label><select id="audio-quality" name="quality" aria-describedby="audio-error"><option value="vbr">Alta · VBR</option><option value="320">320 kbps</option><option value="192">192 kbps</option></select></div>
-                    <div class="field-group"><label for="audio-output">Formato de salida</label><input id="audio-output" type="text" value="MP3" readonly></div>
+                  <p class="field-label" id="audio-format-label">Formato de salida</p>
+                  <div class="model-picker" id="audio-format-picker">
+                    <input type="hidden" name="format" value="mp3">
+                    <button class="model-picker-button" type="button" aria-haspopup="listbox" aria-expanded="false" aria-describedby="audio-error"></button>
+                    <ul class="model-picker-list" role="listbox" tabindex="-1" aria-labelledby="audio-format-label" hidden></ul>
                   </div>
-                  <p class="field-hint">Se extrae la pista de audio disponible en el MP4.</p>
-                  <div class="choice-card empty-state"><span class="format-badge">MP3</span><div><h3 data-output-name>Archivo de salida</h3><p data-output-detail>Audio MP3 · El resultado listo se mostrará en el panel lateral.</p></div></div>
+                  <div class="audio-quality" id="audio-quality-block">
+                    <p class="field-label" id="audio-quality-label">Calidad</p>
+                    <div class="quality-segments" id="audio-quality-group" role="radiogroup" aria-labelledby="audio-quality-label"></div>
+                    <p class="copy-note" id="audio-copy-note" role="status" hidden><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg><span><strong>El audio ya es AAC.</strong> Se copiará sin recodificar: más rápido y sin pérdida.</span></p>
+                  </div>
+                  <p class="field-hint audio-note" id="audio-wav-note" hidden>WAV guarda el audio sin compresión (16 bits). No hay calidad que elegir.</p>
+                  <div class="choice-card empty-state"><span class="format-badge" data-output-badge>MP3</span><div><h3 data-output-name>Archivo de salida</h3><p data-output-detail>Audio MP3, M4A o WAV · El resultado listo se mostrará en el panel lateral.</p></div></div>
                   <div class="media-stats"><div class="media-stat"><small>Duración</small><b data-stat-duration>—</b></div><div class="media-stat is-accent"><small>Tamaño estimado</small><b data-stat-size>—</b></div><div class="media-stat" data-stat-channels-box><small>Canales</small><b data-stat-channels>—</b></div></div>
                 </div>
               </div>
-              <div class="form-bottom"><span>El archivo original se mantiene intacto.</span><p class="form-feedback" id="audio-error" role="status" aria-live="polite"></p><button class="primary-button" type="submit" disabled>Extraer audio MP3</button></div>
+              <div class="form-bottom"><span>El archivo original se mantiene intacto.</span><p class="form-feedback" id="audio-error" role="status" aria-live="polite"></p><button class="primary-button" type="submit" disabled>Extraer audio</button></div>
             </form>
 
             <form class="tool-form is-hidden" data-tool-form="trim" novalidate>
