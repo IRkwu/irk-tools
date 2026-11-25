@@ -34,11 +34,6 @@ export function estimateTrimVideoBytes(size, duration, outputSeconds) {
     : null;
 }
 
-export function audioOutputDetail(qualityLabel, info) {
-  const data = info ?? {};
-  return joinParts(['Audio MP3', qualityLabel, formatSampleRate(data.sample_rate), formatChannels(data.channels)]);
-}
-
 export function trimAudioOutputDetail(info) {
   const data = info ?? {};
   return joinParts(['Audio MP3 VBR', formatSampleRate(data.sample_rate), formatChannels(data.channels)]);
@@ -53,8 +48,4 @@ export function videoOutputDetail(info) {
     formatFps(data.fps),
     channels && `AAC ${channels.toLowerCase()}`
   ]);
-}
-
-export function mp3OutputName(name) {
-  return `${name.replace(/\.[^.]+$/, '')}.mp3`;
 }
