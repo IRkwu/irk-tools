@@ -39,6 +39,23 @@ export function parseTargetMib(value) {
   return String(value ?? '').trim() && Number.isFinite(number) && number > 0 ? number : null;
 }
 
+export function sanitizeTarget(text) {
+  let hasSeparator = false;
+  let result = '';
+  for (const character of String(text)) {
+    if (/\d/.test(character)) result += character;
+    else if ((character === ',' || character === '.') && !hasSeparator) {
+      result += ',';
+      hasSeparator = true;
+    }
+  }
+  return result;
+}
+
+export function addsSecondSeparator(value, from, to, data) {
+  return /[.,]/.test(data ?? '') && /[.,]/.test(value.slice(0, from) + value.slice(to));
+}
+
 export function formatTarget(value) {
   return String(value).replace('.', ',');
 }
