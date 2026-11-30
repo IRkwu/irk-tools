@@ -2,7 +2,7 @@ import { createOptionPicker } from '../../shared/option-picker.js';
 import {
   COMPRESS_QUALITIES, MIB, MODE_NOTES, compressOutputDetail, compressOutputName, compressProblem, defaultTarget,
   estimateCompressBytes, formatTarget, fpsChoices, parseTargetMib, reductionLabel, resolutionChoices, resolveCompressOptions,
-  sizePresets, sliderToTarget, targetRange, targetToSlider, targetUnit
+  sanitizeTarget, addsSecondSeparator, sizePresets, sliderToTarget, targetRange, targetToSlider, targetUnit
 } from './compress-options.js';
 
 const EMPTY_DETAIL = 'Video MP4 H.264/AAC · El resultado listo se mostrará en el panel lateral.';
@@ -39,6 +39,16 @@ export function createCompressControls({ form, clock, formatBytes }) {
     fps: { root: form.querySelector('#compress-fps-group'), key: '' }
   };
   const target = form.elements.target_mib;
+  target.addEventListener('beforeinput', event => {
+    if (event.inputType === 'insertText' && addsSecondSeparator(target.value, target.selectionStart ?? 0, target.selectionEnd ?? 0, event.data)) event.preventDefault();
+  });
+  target.addEventListener('input', () => {
+    const clean = sanitizeTarget(target.value);
+    if (clean === target.value) return;
+    const caret = sanitizeTarget(target.value.slice(0, target.selectionStart ?? target.value.length)).length;
+    target.value = clean;
+    target.setSelectionRange?.(caret, caret);
+  });
   const chipsRoot = form.querySelector('#compress-size-chips');
   const sliderRow = form.querySelector('[data-size-slider-row]');
   const slider = form.querySelector('[data-size-slider]');

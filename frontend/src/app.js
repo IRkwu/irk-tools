@@ -580,10 +580,10 @@ function resetMedia(tool, sourceUrl = null) {
   if (sourceUrl) media.element.src = sourceUrl;
   media.element.load();
   media.warning.classList.add('is-hidden');
-  form.elements.start.value = '0';
-  form.elements.end.value = '';
+  form.elements.start.value = '00:00:00.000';
+  form.elements.end.value = '00:00:00.000';
   media.playButton.disabled = true;
-  state[tool].options = { start: '0', end: '', mode: 'keep' };
+  state[tool].options = { start: '00:00:00.000', end: '00:00:00.000', mode: 'keep' };
 }
 
 function addFiles(tool, fileList) {

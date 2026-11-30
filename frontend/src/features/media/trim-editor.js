@@ -3,6 +3,7 @@ import { parseTime } from './media.js';
 import { captureFrames } from './trim-media.js';
 import { loadPeaks } from '../../shared/waveform.js';
 import { bindVolumeControls } from '../../shared/media-controls.js';
+import { bindTimecodeField } from './timecode-field.js';
 import {
   clampEdge,
   coversWholeFile,
@@ -361,6 +362,9 @@ export function createTrimEditor({ form, media, onSelectionChange, onPlayError }
   toggles.forEach(button => button.addEventListener('click', togglePlayback));
   previewButton.addEventListener('click', playPreview);
   bindVolumeControls(root, media);
+  const fieldLimit = () => duration || Infinity;
+  bindTimecodeField(form.elements.start, { max: fieldLimit });
+  bindTimecodeField(form.elements.end, { max: fieldLimit });
   form.elements.start.addEventListener('input', syncFromFields);
   form.elements.end.addEventListener('input', syncFromFields);
   [...form.querySelectorAll('input[name="mode"]')].forEach(radio => radio.addEventListener('change', paint));

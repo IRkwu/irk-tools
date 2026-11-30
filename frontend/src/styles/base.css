@@ -351,6 +351,7 @@ input[readonly] { color: var(--muted); }
 .preview-warning { color: var(--danger); }
 .trim-editor .preview-warning { margin: 0; color: var(--danger); }
 .time-fields { margin-bottom: 18px; }
+.time-fields input { font-variant-numeric: tabular-nums; }
 input[type="range"] { width: 100%; min-height: 44px; margin: 0 0 8px; accent-color: var(--accent); }
 input[type="range"]:disabled { opacity: .58; }
 .secondary-button { margin-top: 8px; }
