@@ -238,10 +238,10 @@
                   <fieldset class="trim-mode"><legend class="visually-hidden">Modo de recorte</legend><label><input class="visually-hidden" type="radio" name="mode" value="keep" checked><span>Conservar selección</span></label><label><input class="visually-hidden" type="radio" name="mode" value="delete"><span>Eliminar selección</span></label></fieldset>
                   <p class="trim-mode-note" data-trim-note></p>
                   <div class="fields two-columns time-fields">
-                    <div class="field-group"><label for="trim-start">Inicio</label><input id="trim-start" name="start" type="text" value="0" inputmode="decimal" autocomplete="off" aria-describedby="time-hint trim-error"></div>
-                    <div class="field-group"><label for="trim-end">Final</label><input id="trim-end" name="end" type="text" value="" inputmode="decimal" autocomplete="off" aria-describedby="time-hint trim-error"></div>
+                    <div class="field-group"><label for="trim-start">Inicio</label><input id="trim-start" name="start" type="text" value="00:00:00.000" inputmode="numeric" maxlength="12" spellcheck="false" autocomplete="off" aria-describedby="time-hint trim-error"></div>
+                    <div class="field-group"><label for="trim-end">Final</label><input id="trim-end" name="end" type="text" value="00:00:00.000" inputmode="numeric" maxlength="12" spellcheck="false" autocomplete="off" aria-describedby="time-hint trim-error"></div>
                   </div>
-                  <p class="field-hint" id="time-hint">Usa segundos o HH:MM:SS.mmm. La salida será MP4 H.264/AAC recodificado.</p>
+                  <p class="field-hint" id="time-hint">Horas:minutos:segundos.milésimas. Usa ↑ y ↓ para ajustar cada parte. La salida será MP4 H.264/AAC recodificado.</p>
                   <div class="media-stats trim-stats"><div class="media-stat"><small>Selección</small><b data-trim-selection>—</b></div><div class="media-stat"><small>Duración salida</small><b data-trim-output>—</b></div><div class="media-stat is-accent"><small>Tamaño estimado</small><b data-trim-size>—</b></div></div>
                   <p class="field-hint media-estimate-note">Estimación aproximada: el archivo se recodifica, el tamaño final puede variar.</p>
                   <p class="field-hint preview-warning" data-trim-warning role="status" hidden>La selección cubre todo el archivo. Deja al menos medio segundo.</p>
@@ -386,10 +386,10 @@
                   <fieldset class="trim-mode"><legend class="visually-hidden">Modo de recorte</legend><label><input class="visually-hidden" type="radio" name="mode" value="keep" checked><span>Conservar selección</span></label><label><input class="visually-hidden" type="radio" name="mode" value="delete"><span>Eliminar selección</span></label></fieldset>
                   <p class="trim-mode-note" data-trim-note></p>
                   <div class="fields two-columns time-fields">
-                    <div class="field-group"><label for="trim-audio-start">Inicio</label><input id="trim-audio-start" name="start" type="text" value="0" inputmode="decimal" autocomplete="off" aria-describedby="trim-audio-time-hint trim-audio-error"></div>
-                    <div class="field-group"><label for="trim-audio-end">Final</label><input id="trim-audio-end" name="end" type="text" value="" inputmode="decimal" autocomplete="off" aria-describedby="trim-audio-time-hint trim-audio-error"></div>
+                    <div class="field-group"><label for="trim-audio-start">Inicio</label><input id="trim-audio-start" name="start" type="text" value="00:00:00.000" inputmode="numeric" maxlength="12" spellcheck="false" autocomplete="off" aria-describedby="trim-audio-time-hint trim-audio-error"></div>
+                    <div class="field-group"><label for="trim-audio-end">Final</label><input id="trim-audio-end" name="end" type="text" value="00:00:00.000" inputmode="numeric" maxlength="12" spellcheck="false" autocomplete="off" aria-describedby="trim-audio-time-hint trim-audio-error"></div>
                   </div>
-                  <p class="field-hint" id="trim-audio-time-hint">Usa segundos o HH:MM:SS.mmm. La salida será audio MP3 VBR.</p>
+                  <p class="field-hint" id="trim-audio-time-hint">Horas:minutos:segundos.milésimas. Usa ↑ y ↓ para ajustar cada parte. La salida será audio MP3 VBR.</p>
                   <div class="media-stats trim-stats"><div class="media-stat"><small>Selección</small><b data-trim-selection>—</b></div><div class="media-stat"><small>Duración salida</small><b data-trim-output>—</b></div><div class="media-stat is-accent"><small>Tamaño estimado</small><b data-trim-size>—</b></div></div>
                   <p class="field-hint media-estimate-note">Estimación aproximada: el archivo se recodifica, el tamaño final puede variar.</p>
                   <p class="field-hint preview-warning" data-trim-warning role="status" hidden>La selección cubre todo el archivo. Deja al menos medio segundo.</p>
