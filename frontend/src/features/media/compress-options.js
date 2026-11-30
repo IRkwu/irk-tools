@@ -10,6 +10,13 @@ const REFERENCE_PIXELS = 1920 * 1080;
 const RESOLUTION_HINTS = { 1080: 'Full HD', 720: 'HD', 480: 'SD', 360: 'Mínima' };
 const RECOMMENDED_BPS = [[1080, 2500000], [720, 1200000], [480, 600000], [0, 350000]];
 const QUALITY_FACTORS = { high: 0.8, medium: 0.55, low: 0.35 };
+const GIB_UNIT_FROM_MIB = 10240;
+const MIN_TARGET_SHARE = 0.1;
+const MAX_TARGET_SHARE = 0.9;
+const SIZE_SERIES = [1, 1.5, 2, 3, 5, 7];
+const MAX_SIZE_PRESETS = 6;
+const SERIES_VALUES = [-1, 0, 1, 2, 3, 4, 5].flatMap(exponent => SIZE_SERIES.map(base => Number((base * 10 ** exponent).toFixed(1))));
+export const SLIDER_STEPS = 1000;
 
 export const COMPRESS_QUALITIES = [
   { id: 'high', name: 'Alta', description: 'Casi sin pérdida visible', light: 1, fidelity: 3, mbps: 5 },
@@ -32,10 +39,22 @@ export function parseTargetMib(value) {
   return String(value ?? '').trim() && Number.isFinite(number) && number > 0 ? number : null;
 }
 
-export function defaultTargetMib(sizeBytes) {
-  const half = sizeBytes / MIB / 2;
-  const preset = SIZE_PRESETS_MIB.filter(value => value <= half).at(-1);
-  return preset ?? Math.floor(half * 10) / 10;
+export function formatTarget(value) {
+  return String(value).replace('.', ',');
+}
+
+export function targetUnit(sizeBytes) {
+  return known(sizeBytes) && sizeBytes >= GIB_UNIT_FROM_MIB * MIB ? { label: 'GiB', mib: 1024 } : { label: 'MiB', mib: 1 };
+}
+
+function targetStep(value, unit) {
+  if (unit.mib === 1024) return value < 10 ? 0.1 : 0.5;
+  return value < 100 ? 1 : value < 1000 ? 5 : 10;
+}
+
+function roundToStep(value, unit, direction) {
+  const step = targetStep(value, unit);
+  return Number((Math[direction](Number((value / step).toFixed(6))) * step).toFixed(1));
 }
 
 export function resolutionChoices(info, options = null) {
@@ -81,6 +100,39 @@ export function keepsAudio(info, options) {
 }
 
 const audioBps = (info, options) => keepsAudio(info, options) ? AUDIO_BPS : 0;
+
+export function targetRange(info, sizeBytes, options) {
+  if (!known(sizeBytes)) return null;
+  const unit = targetUnit(sizeBytes);
+  const unitBytes = unit.mib * MIB;
+  const duration = known(info?.duration) ? info.duration : 0;
+  const floorBytes = (MIN_VIDEO_BPS + audioBps(info, options)) * duration / 8 / CONTAINER_MARGIN;
+  const min = roundToStep(Math.max(sizeBytes * MIN_TARGET_SHARE, floorBytes) / unitBytes, unit, 'ceil');
+  const max = roundToStep(sizeBytes * MAX_TARGET_SHARE / unitBytes, unit, 'floor');
+  return { unit, min, max, usable: min < max };
+}
+
+export function sizePresets(range) {
+  if (!range) return SIZE_PRESETS_MIB;
+  if (!range.usable) return [];
+  return SERIES_VALUES.filter(value => value >= range.min && value <= range.max).slice(-MAX_SIZE_PRESETS);
+}
+
+export function defaultTarget(range, sizeBytes) {
+  const half = sizeBytes / 2 / (range.unit.mib * MIB);
+  if (!range.usable) return roundToStep(half, range.unit, 'floor');
+  return SERIES_VALUES.filter(value => value >= range.min && value <= half).at(-1) ?? range.min;
+}
+
+export function sliderToTarget(position, range) {
+  const raw = range.min * (range.max / range.min) ** (position / SLIDER_STEPS);
+  return Math.min(range.max, Math.max(range.min, roundToStep(raw, range.unit, 'round')));
+}
+
+export function targetToSlider(value, range) {
+  const ratio = Math.log(value / range.min) / Math.log(range.max / range.min);
+  return Math.round(Math.min(1, Math.max(0, ratio)) * SLIDER_STEPS);
+}
 
 export function autoResolution(info, options) {
   const short = shortSide(info);
@@ -162,13 +214,6 @@ export function reductionLabel(estimate, sizeBytes) {
   return `−${Math.max(0, Math.round((1 - estimate / sizeBytes) * 100))} %`;
 }
 
-export function presetState(presetMib, sizeBytes, target) {
-  return {
-    pressed: parseTargetMib(target) === presetMib,
-    disabled: known(sizeBytes) && presetMib * MIB >= sizeBytes
-  };
-}
-
 export function collectCompressOptions(form, info = null) {
   const { elements } = form;
   const options = {
@@ -181,5 +226,6 @@ export function collectCompressOptions(form, info = null) {
   if (options.mode !== 'size') return options;
   const target = parseTargetMib(elements.target_mib.value);
   if (!target) throw new Error('Escribe un tamaño objetivo mayor que 0.');
-  return resolveCompressOptions(info, { ...options, target_mib: target });
+  const unitMib = Number(elements.target_mib.dataset?.unitMib || 1);
+  return resolveCompressOptions(info, { ...options, target_mib: target * unitMib });
 }

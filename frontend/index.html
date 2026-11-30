@@ -147,12 +147,14 @@
                       <div class="trim-player">
                         <video id="audio-video" preload="metadata" aria-label="Vista previa del video seleccionado"></video>
                         <button class="trim-player-hit" type="button" data-media-toggle aria-label="Reproducir"><span><svg class="icon icon-solid" viewBox="0 0 24 24" aria-hidden="true"><path data-play-icon d="m8 5 11 7-11 7Z"/></svg></span></button>
+                        <div class="media-seek-wrap">
+                          <input class="media-seek" data-preview-control data-media-seek type="range" min="0" max="0" step="0.01" value="0" aria-label="Posición de reproducción">
+                        </div>
                       </div>
                       <div class="trim-surface" data-trim-surface hidden>
                         <div class="trim-transport">
                           <button class="trim-play" type="button" data-media-toggle aria-label="Reproducir"><svg class="icon icon-solid" viewBox="0 0 24 24" aria-hidden="true"><path data-play-icon d="m8 5 11 7-11 7Z"/></svg></button>
                           <span class="trim-clock" data-trim-clock>00:00 / 00:00</span>
-                          <input class="media-seek" data-preview-control data-media-seek type="range" min="0" max="0" step="0.01" value="0" aria-label="Posición de reproducción">
                           <button class="trim-icon-button" type="button" data-trim-mute aria-label="Silenciar" aria-pressed="false"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9ZM16 9a4 4 0 0 1 0 6M18.5 6.5a8 8 0 0 1 0 11"/></svg></button>
                           <input class="trim-volume" data-preview-control data-trim-volume type="range" min="0" max="100" value="80" aria-label="Volumen">
                           <button class="trim-icon-button" type="button" data-trim-fullscreen aria-label="Pantalla completa"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/></svg></button>
@@ -271,12 +273,14 @@
                       <div class="trim-player">
                         <video id="compress-video" preload="metadata" aria-label="Vista previa del video seleccionado"></video>
                         <button class="trim-player-hit" type="button" data-media-toggle aria-label="Reproducir"><span><svg class="icon icon-solid" viewBox="0 0 24 24" aria-hidden="true"><path data-play-icon d="m8 5 11 7-11 7Z"/></svg></span></button>
+                        <div class="media-seek-wrap">
+                          <input class="media-seek" data-preview-control data-media-seek type="range" min="0" max="0" step="0.01" value="0" aria-label="Posición de reproducción">
+                        </div>
                       </div>
                       <div class="trim-surface" data-trim-surface hidden>
                         <div class="trim-transport">
                           <button class="trim-play" type="button" data-media-toggle aria-label="Reproducir"><svg class="icon icon-solid" viewBox="0 0 24 24" aria-hidden="true"><path data-play-icon d="m8 5 11 7-11 7Z"/></svg></button>
                           <span class="trim-clock" data-trim-clock>00:00 / 00:00</span>
-                          <input class="media-seek" data-preview-control data-media-seek type="range" min="0" max="0" step="0.01" value="0" aria-label="Posición de reproducción">
                           <button class="trim-icon-button" type="button" data-trim-mute aria-label="Silenciar" aria-pressed="false"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9ZM16 9a4 4 0 0 1 0 6M18.5 6.5a8 8 0 0 1 0 11"/></svg></button>
                           <input class="trim-volume" data-preview-control data-trim-volume type="range" min="0" max="100" value="80" aria-label="Volumen">
                           <button class="trim-icon-button" type="button" data-trim-fullscreen aria-label="Pantalla completa"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/></svg></button>
@@ -303,17 +307,14 @@
                     <div class="size-box">
                       <div class="size-main">
                         <input id="compress-target" name="target_mib" type="text" inputmode="decimal" value="100" autocomplete="off" aria-describedby="compress-size-of compress-error">
-                        <span class="size-unit">MiB</span>
+                        <span class="size-unit" data-size-unit>MiB</span>
                         <span class="size-of" id="compress-size-of" data-compress-size-of></span>
                       </div>
-                      <div class="size-chips" id="compress-size-chips" role="group" aria-label="Atajos de tamaño en MiB">
-                        <button type="button" data-size-preset="10" aria-pressed="false">10</button>
-                        <button type="button" data-size-preset="25" aria-pressed="false">25</button>
-                        <button type="button" data-size-preset="50" aria-pressed="false">50</button>
-                        <button type="button" data-size-preset="100" aria-pressed="false">100</button>
-                        <button type="button" data-size-preset="200" aria-pressed="false">200</button>
-                        <button type="button" data-size-preset="500" aria-pressed="false">500</button>
+                      <div class="size-slider" data-size-slider-row hidden>
+                        <input type="range" data-size-slider min="0" max="1000" step="1" value="0" aria-label="Tamaño objetivo">
+                        <div class="size-limits" aria-hidden="true"><span data-size-min></span><span data-size-max></span></div>
                       </div>
+                      <div class="size-chips" id="compress-size-chips" role="group" aria-label="Atajos de tamaño en MiB"></div>
                     </div>
                   </div>
                   <div class="compress-block">

@@ -1,7 +1,8 @@
 import { createOptionPicker } from '../../shared/option-picker.js';
 import {
-  COMPRESS_QUALITIES, MIB, MODE_NOTES, compressOutputDetail, compressOutputName, compressProblem, defaultTargetMib,
-  estimateCompressBytes, fpsChoices, parseTargetMib, presetState, reductionLabel, resolutionChoices, resolveCompressOptions
+  COMPRESS_QUALITIES, MIB, MODE_NOTES, compressOutputDetail, compressOutputName, compressProblem, defaultTarget,
+  estimateCompressBytes, formatTarget, fpsChoices, parseTargetMib, reductionLabel, resolutionChoices, resolveCompressOptions,
+  sizePresets, sliderToTarget, targetRange, targetToSlider, targetUnit
 } from './compress-options.js';
 
 const EMPTY_DETAIL = 'Video MP4 H.264/AAC · El resultado listo se mostrará en el panel lateral.';
@@ -38,16 +39,35 @@ export function createCompressControls({ form, clock, formatBytes }) {
     fps: { root: form.querySelector('#compress-fps-group'), key: '' }
   };
   const target = form.elements.target_mib;
-  const chips = [...form.querySelectorAll('[data-size-preset]')];
+  const chipsRoot = form.querySelector('#compress-size-chips');
+  const sliderRow = form.querySelector('[data-size-slider-row]');
+  const slider = form.querySelector('[data-size-slider]');
+  let chips = [];
+  let chipsKey = null;
+  let range = null;
   let locked = false;
-  let lastSize = null;
   let lastFile = null;
+  let targetSettled = false;
+  let provisionalTarget = null;
   let lastMode = null;
 
-  chips.forEach(chip => chip.addEventListener('click', () => {
-    target.value = chip.dataset.sizePreset;
+  function setTarget(value) {
+    target.value = formatTarget(value);
     target.dispatchEvent(new Event('input', { bubbles: true }));
-  }));
+  }
+
+  function chipButton(value) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.dataset.sizePreset = String(value);
+    button.textContent = formatTarget(value);
+    button.addEventListener('click', () => setTarget(value));
+    return button;
+  }
+
+  slider.addEventListener('input', () => {
+    if (range?.usable) setTarget(sliderToTarget(Number(slider.value), range));
+  });
 
   function renderGroup(name, choices, preferred = null) {
     const group = groups[name];
@@ -59,23 +79,52 @@ export function createCompressControls({ form, clock, formatBytes }) {
     group.key = key;
   }
 
+  function targetInMib() {
+    const value = parseTargetMib(target.value);
+    return value ? String(value * Number(target.dataset.unitMib || 1)) : target.value;
+  }
+
   function readOptions() {
     return {
       mode: form.elements.mode.value,
       quality: form.elements.quality.value,
-      target_mib: target.value,
+      target_mib: targetInMib(),
       resolution: form.elements.resolution?.value || 'original',
       fps: form.elements.fps?.value || 'original',
       remove_audio: form.elements.remove_audio.checked
     };
   }
 
-  function renderChips(sizeBytes) {
+  function renderChips() {
+    const values = sizePresets(range);
+    const key = values.join('|');
+    if (key !== chipsKey) {
+      chips = values.map(chipButton);
+      chipsRoot.replaceChildren(...chips);
+      chipsKey = key;
+    }
+    const current = parseTargetMib(target.value);
     chips.forEach(chip => {
-      const state = presetState(Number(chip.dataset.sizePreset), sizeBytes, target.value);
-      chip.setAttribute('aria-pressed', String(state.pressed));
-      chip.disabled = locked || state.disabled;
+      chip.setAttribute('aria-pressed', String(Number(chip.dataset.sizePreset) === current));
+      chip.disabled = locked;
     });
+    slider.disabled = locked || !range?.usable;
+  }
+
+  function limitLabel(value, sizeBytes) {
+    return `${formatTarget(value)} ${range.unit.label} · ${Math.round(value * range.unit.mib * MIB / sizeBytes * 100)} %`;
+  }
+
+  function renderSize(sizeBytes) {
+    const unit = range?.unit ?? targetUnit(null);
+    form.querySelector('[data-size-unit]').textContent = unit.label;
+    chipsRoot.setAttribute('aria-label', `Atajos de tamaño en ${unit.label}`);
+    sliderRow.hidden = !range;
+    form.querySelector('[data-size-min]').textContent = range?.usable ? limitLabel(range.min, sizeBytes) : '';
+    form.querySelector('[data-size-max]').textContent = range?.usable ? limitLabel(range.max, sizeBytes) : '';
+    const current = parseTargetMib(target.value);
+    if (range?.usable && current && document.activeElement !== slider) slider.value = String(targetToSlider(current, range));
+    renderChips();
   }
 
   function showEstimate(bytes, sizeBytes, note) {
@@ -91,19 +140,26 @@ export function createCompressControls({ form, clock, formatBytes }) {
     cell.replaceChildren(`≈ ${formatBytes(bytes)}`, reduction);
   }
 
-  function fitTarget(file, sizeBytes) {
-    if (!file || file === lastFile) return;
-    lastFile = file;
-    const current = parseTargetMib(target.value);
-    if (current && current * MIB < sizeBytes) return;
-    target.value = String(defaultTargetMib(sizeBytes)).replace('.', ',');
+  function fitTarget(file, sizeBytes, duration) {
+    if (!file || !range) return;
+    if (file !== lastFile) {
+      lastFile = file;
+      targetSettled = Boolean(duration);
+      target.value = formatTarget(defaultTarget(range, sizeBytes));
+      provisionalTarget = target.value;
+      return;
+    }
+    if (targetSettled || !duration) return;
+    targetSettled = true;
+    if (target.value === provisionalTarget) target.value = formatTarget(defaultTarget(range, sizeBytes));
   }
 
   function render(entry, details) {
     const info = entry ? details : null;
     const sizeBytes = entry?.file.size ?? null;
-    lastSize = sizeBytes;
-    fitTarget(entry?.file, sizeBytes);
+    range = targetRange(info, sizeBytes, { remove_audio: form.elements.remove_audio.checked });
+    target.dataset.unitMib = String((range?.unit ?? targetUnit(null)).mib);
+    fitTarget(entry?.file, sizeBytes, info?.duration);
     const mode = form.elements.mode.value;
     const preferred = mode !== lastMode && mode === 'size' ? 'auto' : null;
     lastMode = mode;
@@ -118,7 +174,7 @@ export function createCompressControls({ form, clock, formatBytes }) {
       : 'Conserva el audio en AAC 128 kbps';
     target.style.setProperty('--digits', String(Math.max(1, target.value.length)));
     form.querySelector('[data-compress-size-of]').textContent = sizeBytes ? `de ${formatBytes(sizeBytes)}` : '';
-    renderChips(sizeBytes);
+    renderSize(sizeBytes);
     form.querySelector('[data-output-name]').textContent = entry ? compressOutputName(entry.file.name) : 'Archivo de salida';
     form.querySelector('[data-output-detail]').textContent = entry ? compressOutputDetail(details, options) : EMPTY_DETAIL;
     form.querySelector('[data-stat-duration]').textContent = entry && details.duration ? clock(details.duration) : '—';
@@ -135,7 +191,7 @@ export function createCompressControls({ form, clock, formatBytes }) {
       Object.values(groups).forEach(group => group.root.querySelectorAll('input').forEach(input => {
         input.disabled = disabled;
       }));
-      renderChips(lastSize);
+      renderChips();
     }
   };
 }
