@@ -531,6 +531,13 @@ input[type="search"]::placeholder { color: var(--subtle); opacity: 1; }
 .trim-player:has(+ .trim-surface[hidden]) { display: none; }
 .trim-player video { display: block; width: 100%; aspect-ratio: 16 / 9; max-height: 340px; background: var(--video); }
 .trim-player:fullscreen video { height: 100%; max-height: none; }
+[data-media-player]:fullscreen { position: relative; display: block; background: var(--video); }
+[data-media-player]:fullscreen .trim-player { height: 100%; border-radius: 0; }
+[data-media-player]:fullscreen .trim-player video { height: 100%; max-height: none; aspect-ratio: auto; object-fit: contain; }
+[data-media-player]:fullscreen .trim-surface { position: absolute; right: 0; bottom: 0; left: 0; z-index: 2; padding: 0 20px 12px; transition: opacity .2s ease; }
+[data-media-player]:fullscreen .trim-clock, [data-media-player]:fullscreen .trim-icon-button { color: #fff; }
+[data-media-player]:fullscreen .trim-icon-button:hover, [data-media-player]:fullscreen .trim-icon-button[aria-pressed="true"] { background: rgb(255 255 255 / .14); }
+[data-media-player]:fullscreen.is-idle { cursor: none; }
 .trim-player-hit { position: absolute; inset: 0; display: grid; place-items: center; padding: 0; border: 0; background: transparent; color: #f2e7df; }
 .trim-player-hit span { display: grid; place-items: center; width: 54px; height: 54px; border-radius: 50%; background: rgb(18 12 9 / .72); transition: opacity .15s ease; }
 .trim-player-hit:disabled { display: none; }
@@ -587,6 +594,8 @@ input[type="range"].trim-volume { width: 86px; min-height: 24px; margin: 0; }
 .media-estimate-note { margin: 0 0 14px; font-size: 11px; }
 .media-seek-wrap { position: absolute; right: 0; bottom: 0; left: 0; z-index: 1; padding: 22px 12px 6px; background: linear-gradient(to top, rgb(0 0 0 / .55), transparent); opacity: 0; transition: opacity .2s ease; }
 .trim-player:hover .media-seek-wrap, .media-seek-wrap:has(:focus-visible) { opacity: 1; }
+[data-media-player]:fullscreen .media-seek-wrap { padding: 60px 20px 64px; opacity: 1; }
+[data-media-player]:fullscreen.is-idle .media-seek-wrap, [data-media-player]:fullscreen.is-idle .trim-surface { opacity: 0; }
 @media (hover: none) { .media-seek-wrap { opacity: 1; } }
 input[type="range"].media-seek { display: block; width: 100%; min-height: 20px; margin: 0; }
 [data-media-player] [data-trim-mute] { margin-left: auto; }
