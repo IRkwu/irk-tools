@@ -1,0 +1,56 @@
+export const HEAVY_FILE_BYTES = 5 * 1024 ** 3;
+export const DROP_BLOCKED_MESSAGE = 'Arrastrar está desactivado en Ajustes. Usa «Seleccionar archivo».';
+export const DROP_OFF_NOTE = 'Arrastrar está desactivado en Ajustes.';
+
+const KEYS = { dropEnabled: 'tools-drop-enabled', heavyWarning: 'tools-heavy-warning' };
+const MEDIA_TOOLS = new Set(['audio', 'trim', 'compress', 'trim_audio', 'transcribe']);
+const AUDIO_TOOLS = new Set(['trim_audio', 'transcribe']);
+
+function readFlag(storage, key) {
+  try {
+    return storage?.getItem(key) !== 'false';
+  } catch {
+    return true;
+  }
+}
+
+export function readDropSettings(storage) {
+  return { dropEnabled: readFlag(storage, KEYS.dropEnabled), heavyWarning: readFlag(storage, KEYS.heavyWarning) };
+}
+
+export function writeDropSettings(storage, settings) {
+  try {
+    storage?.setItem(KEYS.dropEnabled, String(settings.dropEnabled));
+    storage?.setItem(KEYS.heavyWarning, String(settings.heavyWarning));
+  } catch {
+  }
+}
+
+export function fileKind(tool) {
+  return AUDIO_TOOLS.has(tool) ? 'audio' : 'video';
+}
+
+export function dropDecision(tool, files, settings) {
+  if (files.length === 0) return 'accept';
+  if (!MEDIA_TOOLS.has(tool)) return 'accept';
+  if (!settings.dropEnabled) return 'blocked';
+  if (settings.heavyWarning && [...files].some(item => item.size > HEAVY_FILE_BYTES)) return 'warn';
+  return 'accept';
+}
+
+export function heavyFileText({ kind, sizeLabel }) {
+  return {
+    title: `Este ${kind} pesa ${sizeLabel}`,
+    upload: `Primero se sube una copia completa de ${sizeLabel} y recién después se procesa. Puede tardar varios minutos y ocupa ese espacio mientras dura el trabajo.`
+  };
+}
+
+export function settingsDetails(settings) {
+  return {
+    drop: settings.dropEnabled ? 'Puedes soltar archivos o usar «Seleccionar archivo»' : 'Solo con «Seleccionar archivo»',
+    warning: !settings.dropEnabled
+      ? 'No aplica con el arrastre desactivado'
+      : settings.heavyWarning ? 'Recomienda seleccionar los de más de 5 GiB' : 'No se mostrará ningún aviso',
+    warningDisabled: !settings.dropEnabled
+  };
+}

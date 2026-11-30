@@ -1,0 +1,185 @@
+import { formatFps, formatResolution } from './media-info.js';
+
+export const MIB = 1024 ** 2;
+export const AUDIO_BPS = 128000;
+export const SIZE_PRESETS_MIB = [10, 25, 50, 100, 200, 500];
+
+const MIN_VIDEO_BPS = 100000;
+const CONTAINER_MARGIN = 0.97;
+const REFERENCE_PIXELS = 1920 * 1080;
+const RESOLUTION_HINTS = { 1080: 'Full HD', 720: 'HD', 480: 'SD', 360: 'Mínima' };
+const RECOMMENDED_BPS = [[1080, 2500000], [720, 1200000], [480, 600000], [0, 350000]];
+const QUALITY_FACTORS = { high: 0.8, medium: 0.55, low: 0.35 };
+
+export const COMPRESS_QUALITIES = [
+  { id: 'high', name: 'Alta', description: 'Casi sin pérdida visible', light: 1, fidelity: 3, mbps: 5 },
+  { id: 'medium', name: 'Media', tag: 'Recomendada', description: 'Equilibrio entre peso y calidad', light: 2, fidelity: 2, mbps: 3 },
+  { id: 'low', name: 'Baja', description: 'Lo más liviano · Para compartir', light: 3, fidelity: 1, mbps: 1.8 }
+];
+
+export const MODE_NOTES = {
+  quality: 'Mantiene una calidad constante. El peso final depende del contenido del video.',
+  size: 'Ajusta la tasa de bits para acercarse al tamaño pedido. Hace dos pasadas, así que tarda más.'
+};
+
+const known = value => Number.isFinite(value) && value > 0;
+const even = value => Math.round(value / 2) * 2;
+const shortSide = info => known(info?.width) && known(info?.height) ? Math.min(info.width, info.height) : null;
+const recommendedBps = side => RECOMMENDED_BPS.find(([minimum]) => side >= minimum)[1];
+
+export function parseTargetMib(value) {
+  const number = Number(String(value ?? '').trim().replace(',', '.'));
+  return String(value ?? '').trim() && Number.isFinite(number) && number > 0 ? number : null;
+}
+
+export function defaultTargetMib(sizeBytes) {
+  const half = sizeBytes / MIB / 2;
+  const preset = SIZE_PRESETS_MIB.filter(value => value <= half).at(-1);
+  return preset ?? Math.floor(half * 10) / 10;
+}
+
+export function resolutionChoices(info, options = null) {
+  const short = shortSide(info);
+  const lower = ['1080', '720', '480', '360'].filter(id => short === null || Number(id) < short);
+  const choices = [
+    { id: 'original', label: 'Original', hint: short ? `${short}p` : 'Sin cambio' },
+    ...lower.map(id => ({ id, label: `${id}p`, hint: RESOLUTION_HINTS[id] }))
+  ];
+  if (options?.mode !== 'size') return choices;
+  const auto = autoResolution(info, options);
+  const hint = auto === 'original' ? choices[0].hint : `${auto}p`;
+  return [{ id: 'auto', label: 'Automática', hint }, ...choices];
+}
+
+export function fpsChoices(info) {
+  const fps = info?.fps;
+  const lower = ['30', '24'].filter(id => !known(fps) || Number(id) < fps);
+  return [
+    { id: 'original', label: 'Original', hint: known(fps) ? formatFps(fps) : 'Sin cambio' },
+    ...lower.map(id => ({ id, label: id, hint: 'fps' }))
+  ];
+}
+
+export function outputDimensions(info, resolution) {
+  const short = shortSide(info);
+  if (short === null) return null;
+  const target = resolution === 'original' ? short : Math.min(short, Number(resolution));
+  if (target === short) return { width: info.width, height: info.height };
+  const ratio = target / short;
+  return info.width >= info.height
+    ? { width: even(info.width * ratio), height: target }
+    : { width: target, height: even(info.height * ratio) };
+}
+
+export function outputFps(info, fps) {
+  if (fps === 'original') return known(info?.fps) ? info.fps : null;
+  return known(info?.fps) ? Math.min(info.fps, Number(fps)) : Number(fps);
+}
+
+export function keepsAudio(info, options) {
+  return !options.remove_audio && info?.audio_codec !== null;
+}
+
+const audioBps = (info, options) => keepsAudio(info, options) ? AUDIO_BPS : 0;
+
+export function autoResolution(info, options) {
+  const short = shortSide(info);
+  const target = parseTargetMib(options.target_mib);
+  if (short === null || !known(info?.duration) || !target) return 'original';
+  const videoBps = target * MIB * 8 * CONTAINER_MARGIN / info.duration - audioBps(info, options);
+  const ids = resolutionChoices(info).map(choice => choice.id);
+  const side = id => id === 'original' ? short : Number(id);
+  return ids.find(id => videoBps >= recommendedBps(side(id))) ?? ids.at(-1);
+}
+
+export function resolveCompressOptions(info, options) {
+  return options.resolution === 'auto' ? { ...options, resolution: autoResolution(info, options) } : options;
+}
+
+export function estimateCompressBytes(info, sizeBytes, options) {
+  if (options.mode === 'size') {
+    const target = parseTargetMib(options.target_mib);
+    if (!target || (known(sizeBytes) && target * MIB >= sizeBytes)) return null;
+    return Math.round(target * MIB);
+  }
+  if (!known(info?.duration) || !known(sizeBytes)) return null;
+  const quality = COMPRESS_QUALITIES.find(item => item.id === options.quality) ?? COMPRESS_QUALITIES[1];
+  const dims = outputDimensions(info, options.resolution);
+  const fallbackShort = options.resolution === 'original' ? 1080 : Number(options.resolution);
+  const pixels = dims ? dims.width * dims.height : fallbackShort * fallbackShort * 16 / 9;
+  const fps = outputFps(info, options.fps) ?? 30;
+  const referenceBps = quality.mbps * 1e6 * (pixels / REFERENCE_PIXELS) * Math.pow(fps / 30, 0.6);
+  const sourceBps = sizeBytes * 8 / info.duration - (info.audio_codec !== null ? AUDIO_BPS : 0);
+  const canScale = sourceBps > 0 && dims && known(info.width) && known(info.height);
+  const fpsRatio = known(info.fps) ? fps / info.fps : 1;
+  const sourceBased = canScale
+    ? sourceBps * (pixels / (info.width * info.height)) * Math.pow(fpsRatio, 0.6) * QUALITY_FACTORS[quality.id]
+    : Infinity;
+  const videoBps = Math.min(referenceBps, sourceBased);
+  return Math.min(Math.round((videoBps + audioBps(info, options)) * info.duration / 8), sizeBytes);
+}
+
+export function compressProblem(info, sizeBytes, options) {
+  if (options.mode !== 'size') return null;
+  const target = parseTargetMib(options.target_mib);
+  if (!target) return { tone: 'error', message: 'Escribe un tamaño objetivo mayor que 0.' };
+  if (known(sizeBytes) && target * MIB >= sizeBytes) {
+    return { tone: 'error', message: 'El tamaño objetivo debe ser menor que el original.' };
+  }
+  if (!known(info?.duration)) return null;
+  const videoBps = target * MIB * 8 * CONTAINER_MARGIN / info.duration - audioBps(info, options);
+  if (videoBps < MIN_VIDEO_BPS) {
+    return { tone: 'error', message: 'El tamaño objetivo es demasiado chico para la duración del video.' };
+  }
+  if (options.resolution === 'auto') return null;
+  const dims = outputDimensions(info, options.resolution);
+  if (!dims) return null;
+  const short = Math.min(dims.width, dims.height);
+  const [, recommended] = RECOMMENDED_BPS.find(([minimum]) => short >= minimum);
+  return videoBps < recommended
+    ? { tone: 'info', message: `A ${short}p se verá pixelado. Prueba una resolución menor.` }
+    : null;
+}
+
+export function compressOutputName(name) {
+  return `${name.replace(/\.[^.]+$/, '')}-comprimido.mp4`;
+}
+
+export function compressOutputDetail(info, options) {
+  const audio = keepsAudio(info, options);
+  const dims = outputDimensions(info, options.resolution);
+  const fps = outputFps(info, options.fps);
+  return [
+    audio ? 'H.264/AAC' : 'H.264',
+    dims && formatResolution(dims.width, dims.height),
+    fps && formatFps(fps),
+    audio ? 'AAC 128 kbps' : 'Sin audio'
+  ].filter(Boolean).join(' · ');
+}
+
+export function reductionLabel(estimate, sizeBytes) {
+  if (!known(estimate) || !known(sizeBytes) || estimate >= sizeBytes) return '';
+  return `−${Math.max(0, Math.round((1 - estimate / sizeBytes) * 100))} %`;
+}
+
+export function presetState(presetMib, sizeBytes, target) {
+  return {
+    pressed: parseTargetMib(target) === presetMib,
+    disabled: known(sizeBytes) && presetMib * MIB >= sizeBytes
+  };
+}
+
+export function collectCompressOptions(form, info = null) {
+  const { elements } = form;
+  const options = {
+    mode: elements.mode.value,
+    quality: elements.quality.value,
+    resolution: elements.resolution?.value || 'original',
+    fps: elements.fps?.value || 'original',
+    remove_audio: Boolean(elements.remove_audio.checked)
+  };
+  if (options.mode !== 'size') return options;
+  const target = parseTargetMib(elements.target_mib.value);
+  if (!target) throw new Error('Escribe un tamaño objetivo mayor que 0.');
+  return resolveCompressOptions(info, { ...options, target_mib: target });
+}
