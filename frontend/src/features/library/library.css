@@ -6,7 +6,7 @@
   --tone-ochre-bg: #f4ecd2; --tone-ochre: #7d6420;
   --tone-neutral-bg: var(--surface-selected); --tone-neutral: var(--muted);
 }
-html[data-theme="cafe"] {
+html[data-scheme="dark"] {
   --tone-moss-bg: #2f3524; --tone-moss: #bcd29c;
   --tone-clay-bg: #47291b; --tone-clay: #f0b48c;
   --tone-plum-bg: #3d2a3f; --tone-plum: #dcb6e0;
@@ -176,8 +176,7 @@ html[data-theme="cafe"] {
 .library-dialog::backdrop { background: rgb(0 0 0 / .42); }
 .library-dialog h2 { margin: 0; overflow-wrap: anywhere; font-size: 16px; font-weight: 680; }
 .library-dialog p { margin: 8px 0 18px; color: var(--muted); font-size: 13.5px; line-height: 1.5; }
-.danger-button { min-height: 44px; padding: 0 14px; border: 0; border-radius: 7px; background: var(--danger); color: #fff; font-size: 13px; font-weight: 620; }
-html[data-theme="cafe"] .danger-button { color: #1b120d; }
+.danger-button { min-height: 44px; padding: 0 14px; border: 0; border-radius: 7px; background: var(--danger); color: var(--on-accent); font-size: 13px; font-weight: 620; }
 .save-block { margin-top: 16px; padding-top: 15px; border-top: 1px solid var(--line); }
 .save-block h3 { margin: 0 0 10px; font-size: 14px; font-weight: 680; }
 .save-block .field-group > label { margin-bottom: 6px; font-size: 13px; }

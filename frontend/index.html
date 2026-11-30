@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="es" data-theme="claro">
+<html lang="es" data-theme="salvia-claro" data-scheme="light">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -24,6 +24,9 @@
         <button class="nav-button" type="button" data-tool="trim" aria-current="false">
           <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="6" r="3"/><circle cx="5" cy="18" r="3"/><path d="m8 8 13 13M8 16 21 3"/></svg>Recortar video
         </button>
+        <button class="nav-button" type="button" data-tool="compress" aria-current="false">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="5" width="14" height="14" rx="2"/><path d="m16 10 6-3v10l-6-3"/><path d="M6 12h6M9 9l3 3-3 3"/></svg>Comprimir video
+        </button>
         <button class="nav-button" type="button" data-tool="trim_audio" aria-current="false">
           <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18V5l11-2v13M9 8l11-2"/><ellipse cx="6" cy="18" rx="3" ry="3"/><ellipse cx="17" cy="16" rx="3" ry="3"/><path d="m4 4 16 16"/></svg>Recortar audio
         </button>
@@ -43,14 +46,9 @@
     <main class="main">
       <div class="topbar">
         <p class="breadcrumb"><span id="breadcrumb-section">Herramientas</span> <span aria-hidden="true">/</span> <span id="breadcrumb-current">Imágenes</span></p>
-        <label class="theme-picker">
-          <span>Tema</span>
-          <select data-theme-select aria-label="Tema visual">
-            <option value="claro">Claro</option>
-            <option value="cafe-claro">Café claro</option>
-            <option value="cafe">Café oscuro</option>
-          </select>
-        </label>
+        <div class="topbar-actions">
+          <button class="settings-button" type="button" id="open-settings" aria-haspopup="dialog" aria-label="Ajustes"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1 7 17M17 7l2.1-2.1"/></svg><span>Ajustes</span></button>
+        </div>
       </div>
 
       <header class="heading-row">
@@ -135,7 +133,8 @@
                   <div class="drop-area compact-drop trim-drop" data-drop-zone="audio">
                     <div class="trim-empty">
                       <span class="upload-icon" aria-hidden="true"><svg class="icon" viewBox="0 0 24 24"><path d="M12 16V4m-5 5 5-5 5 5M4 16v4h16v-4"/></svg></span>
-                      <strong>Arrastra un video aquí</strong><p>MP4 · Un archivo por conversión</p>
+                      <strong data-drop-title data-off-text="Selecciona un video">Arrastra un video aquí</strong><p>MP4 · Un archivo por conversión</p>
+                      <p class="drop-off-note" data-drop-off-note hidden></p>
                       <button class="choose-button" type="button" data-choose="audio">Seleccionar archivo</button>
                     </div>
                     <input class="visually-hidden file-input" id="audio-file" type="file" accept=".mp4,video/mp4" tabindex="-1" aria-label="Seleccionar un video MP4 para extraer audio" aria-describedby="audio-file-hint audio-error">
@@ -191,7 +190,8 @@
                   <div class="drop-area compact-drop trim-drop" data-drop-zone="trim">
                     <div class="trim-empty">
                       <span class="upload-icon" aria-hidden="true"><svg class="icon" viewBox="0 0 24 24"><path d="M12 16V4m-5 5 5-5 5 5M4 16v4h16v-4"/></svg></span>
-                      <strong>Selecciona un video MP4</strong><p>MP4 · Un archivo por recorte</p>
+                      <strong data-drop-title data-off-text="Selecciona un video MP4">Selecciona un video MP4</strong><p>MP4 · Un archivo por recorte</p>
+                      <p class="drop-off-note" data-drop-off-note hidden></p>
                       <button class="choose-button" type="button" data-choose="trim">Seleccionar archivo</button>
                     </div>
                     <input class="visually-hidden file-input" id="trim-file" type="file" accept=".mp4,video/mp4" tabindex="-1" aria-label="Seleccionar un video MP4 para recortar" aria-describedby="trim-file-hint trim-error">
@@ -250,6 +250,92 @@
               <div class="form-bottom"><span>El archivo original se mantiene intacto.</span><p class="form-feedback" id="trim-error" role="status" aria-live="polite"></p><button class="primary-button" type="submit" disabled>Recortar video</button></div>
             </form>
 
+            <form class="tool-form is-hidden" data-tool-form="compress" novalidate>
+              <div class="workflow">
+                <div class="workflow-column">
+                  <h2 class="step-heading"><span class="step-number">1</span><span>Selecciona un video</span></h2>
+                  <div class="drop-area compact-drop trim-drop" data-drop-zone="compress">
+                    <div class="trim-empty">
+                      <span class="upload-icon" aria-hidden="true"><svg class="icon" viewBox="0 0 24 24"><path d="M12 16V4m-5 5 5-5 5 5M4 16v4h16v-4"/></svg></span>
+                      <strong data-drop-title data-off-text="Selecciona un video">Arrastra un video aquí</strong><p>MP4 · Un archivo por compresión</p>
+                      <p class="drop-off-note" data-drop-off-note hidden></p>
+                      <button class="choose-button" type="button" data-choose="compress">Seleccionar archivo</button>
+                    </div>
+                    <input class="visually-hidden file-input" id="compress-file" type="file" accept=".mp4,video/mp4" tabindex="-1" aria-label="Seleccionar un video MP4 para comprimir" aria-describedby="compress-file-hint compress-error">
+                    <div class="trim-file-row">
+                      <ul class="file-list single-file-list" id="compress-list" aria-label="Video seleccionado"></ul>
+                      <button class="text-button trim-replace" type="button" data-choose="compress">Cambiar</button>
+                    </div>
+                    <div class="trim-editor is-hidden" id="compress-preview-wrap" data-media-player>
+                      <p class="field-hint preview-warning is-hidden" id="compress-preview-warning" role="status">No se pudo cargar la vista previa. Puedes comprimir el video igual.</p>
+                      <div class="trim-player">
+                        <video id="compress-video" preload="metadata" aria-label="Vista previa del video seleccionado"></video>
+                        <button class="trim-player-hit" type="button" data-media-toggle aria-label="Reproducir"><span><svg class="icon icon-solid" viewBox="0 0 24 24" aria-hidden="true"><path data-play-icon d="m8 5 11 7-11 7Z"/></svg></span></button>
+                      </div>
+                      <div class="trim-surface" data-trim-surface hidden>
+                        <div class="trim-transport">
+                          <button class="trim-play" type="button" data-media-toggle aria-label="Reproducir"><svg class="icon icon-solid" viewBox="0 0 24 24" aria-hidden="true"><path data-play-icon d="m8 5 11 7-11 7Z"/></svg></button>
+                          <span class="trim-clock" data-trim-clock>00:00 / 00:00</span>
+                          <input class="media-seek" data-preview-control data-media-seek type="range" min="0" max="0" step="0.01" value="0" aria-label="Posición de reproducción">
+                          <button class="trim-icon-button" type="button" data-trim-mute aria-label="Silenciar" aria-pressed="false"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9ZM16 9a4 4 0 0 1 0 6M18.5 6.5a8 8 0 0 1 0 11"/></svg></button>
+                          <input class="trim-volume" data-preview-control data-trim-volume type="range" min="0" max="100" value="80" aria-label="Volumen">
+                          <button class="trim-icon-button" type="button" data-trim-fullscreen aria-label="Pantalla completa"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/></svg></button>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                  <p class="field-hint" id="compress-file-hint">MP4 · Hasta 75 GiB por archivo.</p>
+                </div>
+                <div class="workflow-column options-column">
+                  <h2 class="step-heading"><span class="step-number">2</span><span>Configura la compresión</span></h2>
+                  <fieldset class="trim-mode"><legend class="visually-hidden">Modo de compresión</legend><label><input class="visually-hidden" type="radio" name="mode" value="quality" checked><span>Por calidad</span></label><label><input class="visually-hidden" type="radio" name="mode" value="size"><span>Por tamaño</span></label></fieldset>
+                  <p class="trim-mode-note" data-compress-note></p>
+                  <div id="compress-quality-block">
+                    <p class="field-label" id="compress-quality-label">Calidad</p>
+                    <div class="model-picker" id="compress-quality-picker">
+                      <input type="hidden" name="quality" value="medium">
+                      <button class="model-picker-button" type="button" aria-haspopup="listbox" aria-expanded="false" aria-describedby="compress-error"></button>
+                      <ul class="model-picker-list" role="listbox" tabindex="-1" aria-labelledby="compress-quality-label" hidden></ul>
+                    </div>
+                  </div>
+                  <div id="compress-size-block" hidden>
+                    <label class="field-label" for="compress-target">Tamaño objetivo</label>
+                    <div class="size-box">
+                      <div class="size-main">
+                        <input id="compress-target" name="target_mib" type="text" inputmode="decimal" value="100" autocomplete="off" aria-describedby="compress-size-of compress-error">
+                        <span class="size-unit">MiB</span>
+                        <span class="size-of" id="compress-size-of" data-compress-size-of></span>
+                      </div>
+                      <div class="size-chips" id="compress-size-chips" role="group" aria-label="Atajos de tamaño en MiB">
+                        <button type="button" data-size-preset="10" aria-pressed="false">10</button>
+                        <button type="button" data-size-preset="25" aria-pressed="false">25</button>
+                        <button type="button" data-size-preset="50" aria-pressed="false">50</button>
+                        <button type="button" data-size-preset="100" aria-pressed="false">100</button>
+                        <button type="button" data-size-preset="200" aria-pressed="false">200</button>
+                        <button type="button" data-size-preset="500" aria-pressed="false">500</button>
+                      </div>
+                    </div>
+                  </div>
+                  <div class="compress-block">
+                    <p class="field-label" id="compress-resolution-label">Resolución</p>
+                    <div class="quality-segments" id="compress-resolution-group" role="radiogroup" aria-labelledby="compress-resolution-label"></div>
+                  </div>
+                  <div class="compress-block">
+                    <p class="field-label" id="compress-fps-label">Fotogramas</p>
+                    <div class="quality-segments" id="compress-fps-group" role="radiogroup" aria-labelledby="compress-fps-label"></div>
+                  </div>
+                  <label class="switch-card compress-block">
+                    <span class="switch-copy"><strong>Quitar audio</strong><small id="compress-audio-detail">Conserva el audio en AAC 128 kbps</small></span>
+                    <input class="switch-input" name="remove_audio" type="checkbox" role="switch" aria-describedby="compress-audio-detail compress-error">
+                  </label>
+                  <div class="choice-card empty-state"><span class="format-badge">MP4</span><div><h3 data-output-name>Archivo de salida</h3><p data-output-detail>Video MP4 H.264/AAC · El resultado listo se mostrará en el panel lateral.</p></div></div>
+                  <div class="media-stats trim-stats"><div class="media-stat"><small>Duración</small><b data-stat-duration>—</b></div><div class="media-stat"><small>Tamaño original</small><b data-stat-original>—</b></div><div class="media-stat is-accent"><small>Tamaño estimado</small><b data-stat-size>—</b></div></div>
+                  <p class="field-hint media-estimate-note" data-compress-estimate-note></p>
+                </div>
+              </div>
+              <div class="form-bottom"><span>El archivo original se mantiene intacto.</span><p class="form-feedback" id="compress-error" role="status" aria-live="polite"></p><button class="primary-button" type="submit" disabled>Comprimir video</button></div>
+            </form>
+
             <form class="tool-form is-hidden" data-tool-form="trim_audio" novalidate>
               <div class="workflow trim-workflow">
                 <div class="workflow-column">
@@ -257,7 +343,8 @@
                   <div class="drop-area compact-drop trim-drop" data-drop-zone="trim_audio">
                     <div class="trim-empty">
                       <span class="upload-icon" aria-hidden="true"><svg class="icon" viewBox="0 0 24 24"><path d="M12 16V4m-5 5 5-5 5 5M4 16v4h16v-4"/></svg></span>
-                      <strong>Selecciona un archivo de audio</strong><p>MP3, WAV o M4A · Un archivo por recorte</p>
+                      <strong data-drop-title data-off-text="Selecciona un archivo de audio">Selecciona un archivo de audio</strong><p>MP3, WAV o M4A · Un archivo por recorte</p>
+                      <p class="drop-off-note" data-drop-off-note hidden></p>
                       <button class="choose-button" type="button" data-choose="trim_audio">Seleccionar archivo</button>
                     </div>
                     <input class="visually-hidden file-input" id="trim-audio-file" type="file" accept=".mp3,.wav,.m4a,audio/mpeg,audio/wav,audio/mp4" tabindex="-1" aria-label="Seleccionar un archivo MP3, WAV o M4A para recortar" aria-describedby="trim-audio-file-hint trim-audio-error">
@@ -319,7 +406,8 @@
                   <div class="drop-area compact-drop trim-drop transcribe-drop" data-drop-zone="transcribe">
                     <div class="trim-empty">
                       <span class="upload-icon" aria-hidden="true"><svg class="icon" viewBox="0 0 24 24"><path d="M12 16V4m-5 5 5-5 5 5M4 16v4h16v-4"/></svg></span>
-                      <strong>Arrastra un MP3 aquí</strong><p>MP3 · Un archivo por transcripción</p>
+                      <strong data-drop-title data-off-text="Selecciona un MP3">Arrastra un MP3 aquí</strong><p>MP3 · Un archivo por transcripción</p>
+                      <p class="drop-off-note" data-drop-off-note hidden></p>
                       <button class="choose-button" type="button" data-choose="transcribe">Seleccionar archivo</button>
                     </div>
                     <input class="visually-hidden file-input" id="transcribe-file" type="file" accept=".mp3,audio/mpeg" tabindex="-1" aria-label="Seleccionar un archivo MP3 para transcribir" aria-describedby="transcribe-file-hint transcribe-error">
@@ -441,6 +529,78 @@
           <div class="new-actions">
             <button class="text-button" value="cancel" autofocus>Cancelar</button>
             <button class="danger-button" value="confirm">Eliminar</button>
+          </div>
+        </form>
+      </dialog>
+      <dialog class="app-dialog" id="settings" aria-labelledby="settings-title">
+        <form method="dialog" class="dialog-inner">
+          <div class="dialog-head">
+            <h2 id="settings-title">Ajustes</h2>
+            <button class="dialog-close" value="close" aria-label="Cerrar"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+          </div>
+          <section class="settings-group" aria-labelledby="settings-look">
+            <p class="settings-section-label" id="settings-look">Apariencia</p>
+            <div class="settings-stack">
+              <div class="model-picker has-lead is-floating" id="theme-picker">
+                <input type="hidden" name="theme_family" value="salvia">
+                <button class="model-picker-button" type="button" aria-haspopup="listbox" aria-expanded="false"></button>
+                <ul class="model-picker-list" role="listbox" tabindex="-1" aria-label="Tema" hidden></ul>
+              </div>
+              <div class="quality-segments mode-segments" role="radiogroup" aria-label="Modo">
+                <label><input type="radio" name="theme_mode" value="claro"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>Claro</label>
+                <label><input type="radio" name="theme_mode" value="oscuro"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4 8 8 0 1 0 20 14.5z"/></svg>Oscuro</label>
+                <label><input type="radio" name="theme_mode" value="sistema"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg>Sistema</label>
+              </div>
+            </div>
+          </section>
+          <section class="settings-group" aria-labelledby="settings-files">
+            <p class="settings-section-label" id="settings-files">Archivos de video y audio</p>
+            <div class="settings-stack">
+              <label class="switch-card" for="drag-switch">
+                <span class="switch-copy"><strong class="switch-title"><span id="drag-title">Permitir arrastrar archivos</span><button class="info-button" type="button" popovertarget="drag-info" aria-label="Qué cambia al arrastrar"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.5"/></svg></button></strong><small id="drag-detail"></small></span>
+                <input class="switch-input" type="checkbox" id="drag-switch" role="switch" aria-labelledby="drag-title" aria-describedby="drag-detail">
+              </label>
+              <label class="switch-card" id="warn-card">
+                <span class="switch-copy"><strong>Avisar con archivos pesados</strong><small id="warn-detail"></small></span>
+                <input class="switch-input" type="checkbox" id="warn-switch" role="switch" aria-describedby="warn-detail">
+              </label>
+            </div>
+          </section>
+          <div class="dialog-actions"><button class="primary-button" value="done">Listo</button></div>
+        </form>
+        <div class="info-popover" id="drag-info" popover>
+          <ul class="compare-list" aria-label="Qué cambia">
+            <li>
+              <span class="compare-icon"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V4m-5 5 5-5 5 5M4 16v4h16v-4"/></svg></span>
+              <span><strong>Al arrastrar</strong><small>Se sube una copia del archivo antes de procesarlo. La onda de audio solo se dibuja hasta 64 MiB.</small></span>
+            </li>
+            <li>
+              <span class="compare-icon"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h6l2 2h10v10H3z"/></svg></span>
+              <span><strong>Con «Seleccionar archivo»</strong><small>Se trabaja directo con el archivo en tu disco, sin copias y hasta 75 GiB.</small></span>
+            </li>
+          </ul>
+          <p class="settings-note">Imágenes siempre permite arrastrar: ahí los archivos se suben en ambos casos.</p>
+        </div>
+      </dialog>
+      <dialog class="app-dialog" id="heavy-file" aria-labelledby="heavy-file-title" aria-describedby="heavy-file-lead">
+        <form method="dialog" class="dialog-inner">
+          <h2 id="heavy-file-title"></h2>
+          <p class="dialog-lead" id="heavy-file-lead">Con archivos pesados conviene usar «Seleccionar archivo».</p>
+          <ul class="compare-list">
+            <li>
+              <span class="compare-icon"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V4m-5 5 5-5 5 5M4 16v4h16v-4"/></svg></span>
+              <span><strong>Si lo arrastras</strong><small id="heavy-file-upload"></small></span>
+            </li>
+            <li class="is-recommended">
+              <span class="compare-icon"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h6l2 2h10v10H3z"/></svg></span>
+              <span><strong>Si lo seleccionas<span class="model-tag">Recomendado</span></strong><small>Se trabaja directo con el archivo en tu disco: sin copia y empieza al instante.</small></span>
+            </li>
+          </ul>
+          <label class="dont-ask"><input type="checkbox" id="heavy-file-dont-ask">No volver a mostrar este aviso</label>
+          <div class="dialog-actions">
+            <button class="text-button" value="cancel">Cancelar</button>
+            <button class="secondary-button" value="continue">Continuar arrastrando</button>
+            <button class="primary-button" value="pick" autofocus>Seleccionar archivo</button>
           </div>
         </form>
       </dialog>

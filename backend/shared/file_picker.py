@@ -29,6 +29,7 @@ _VIDEO_DIALOG = ("Seleccionar video MP4", "Video MP4", ("*.mp4",))
 _PICKER_DIALOGS = {
     "audio": _VIDEO_DIALOG,
     "trim": _VIDEO_DIALOG,
+    "compress": _VIDEO_DIALOG,
     "trim_audio": (
         "Seleccionar audio",
         "Audio MP3, WAV o M4A",

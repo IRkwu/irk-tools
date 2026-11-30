@@ -1,5 +1,8 @@
 import { APIError, cancelJob, fetchActiveJob, fetchJob, fetchLocalInfo, fetchTranscribeHardware, fetchTranscript, localPreviewUrl, pickLocalFile, submitJob, submitLocalJob, waitForJob } from './shared/api.js';
 import { bindDropZone } from './shared/drop.js';
+import { DROP_BLOCKED_MESSAGE, DROP_OFF_NOTE, dropDecision, fileKind } from './shared/drop-settings.js';
+import { createSettingsDialog } from './shared/settings-dialog.js';
+import { createHeavyFileDialog } from './shared/heavy-file-dialog.js';
 import { changesToolOptions, isControlDisabled } from './shared/form-controls.js';
 import { collectImageOptions, formatBytes, updateImageOptionVisibility, validateImageFiles } from './features/images/images.js';
 import { collectAudioOptions, collectTrimOptions, MAX_MEDIA_BYTES, MAX_VIDEO_BYTES } from './features/media/media.js';
@@ -7,6 +10,8 @@ import { createTrimEditor } from './features/media/trim-editor.js';
 import { createMediaPlayer } from './features/media/media-player.js';
 import { estimateMp3Bytes, estimateTrimVideoBytes, trimAudioOutputDetail, videoOutputDetail } from './features/media/media-info.js';
 import { createAudioControls } from './features/media/audio-controls.js';
+import { createCompressControls } from './features/media/compress-controls.js';
+import { collectCompressOptions } from './features/media/compress-options.js';
 import { clock } from './shared/time.js';
 import { createJobProgress } from './shared/job-progress.js';
 import { forgetJob, recalledJobId, rememberJob, resumableJob } from './shared/job-resume.js';
@@ -41,6 +46,14 @@ const TOOL_INFO = {
     progressLabel: 'Recortando video',
     format: () => 'MP4'
   },
+  compress: {
+    label: 'Comprimir video',
+    heading: 'Comprimir video',
+    intro: 'Reduce el peso de un MP4 eligiendo una calidad o un tamaño objetivo.',
+    action: 'Comprimir video',
+    progressLabel: 'Comprimiendo video',
+    format: () => 'MP4'
+  },
   trim_audio: {
     label: 'Recortar audio',
     heading: 'Recortar audio',
@@ -71,6 +84,7 @@ const state = {
   },
   audio: { files: [], options: { format: 'mp3', quality: 'vbr' }, result: null, error: '', errorTone: 'error' },
   trim: { files: [], options: { start: 0, end: null }, result: null, error: '', errorTone: 'error' },
+  compress: { files: [], options: { mode: 'quality', quality: 'medium', resolution: 'original', fps: 'original', remove_audio: false }, result: null, error: '', errorTone: 'error' },
   trim_audio: { files: [], options: { start: 0, end: null }, result: null, error: '', errorTone: 'error' },
   transcribe: { files: [], options: { model: 'small', language: 'es', skip_silence: true }, result: null, error: '', errorTone: 'error' },
   activeJob: null,
@@ -85,6 +99,7 @@ const libraryRoot = document.querySelector('#library-view');
 const forms = new Map([...document.querySelectorAll('[data-tool-form]')].map(form => [form.dataset.toolForm, form]));
 const imagesTool = createImagesTool({ form: forms.get('images') });
 const audioControls = createAudioControls({ form: forms.get('audio'), clock, formatBytes });
+const compressControls = createCompressControls({ form: forms.get('compress'), clock, formatBytes });
 const mediaControllers = new Map([
   ['trim', {
     element: document.querySelector('#trim-video'),
@@ -108,7 +123,15 @@ const audioPreview = {
   previewFailed: false,
   player: null
 };
-const previewControllers = new Map([...mediaControllers, ['audio', audioPreview]]);
+const compressPreview = {
+  element: document.querySelector('#compress-video'),
+  previewWrap: document.querySelector('#compress-preview-wrap'),
+  warning: document.querySelector('#compress-preview-warning'),
+  previewFailed: false,
+  player: null
+};
+const playerPreviews = new Map([['audio', audioPreview], ['compress', compressPreview]]);
+const previewControllers = new Map([...mediaControllers, ...playerPreviews]);
 const infoRequests = new Map();
 const EMPTY_OUTPUT_DETAIL = {
   trim: 'H.264/AAC · Recodificación del resultado.',
@@ -143,7 +166,7 @@ const libraryView = createLibraryView({
 const librarySave = createLibrarySave({ onOpen: target => showLibrary(target) });
 
 let pickingFile = false;
-const NATIVE_PICKER_TOOLS = new Set(['audio', 'trim', 'trim_audio', 'transcribe']);
+const NATIVE_PICKER_TOOLS = new Set(['audio', 'trim', 'compress', 'trim_audio', 'transcribe']);
 
 function isMediaTool(tool) {
   return mediaControllers.has(tool);
@@ -376,6 +399,10 @@ function renderMediaDetails(tool) {
     audioControls.render(entry, details);
     return;
   }
+  if (tool === 'compress') {
+    compressControls.render(entry, details);
+    return;
+  }
   const output = entry ? mediaControllers.get(tool).editor.outputSeconds() : 0;
   const size = tool === 'trim'
     ? estimateTrimVideoBytes(entry?.file.size, details.duration, output)
@@ -383,6 +410,17 @@ function renderMediaDetails(tool) {
   form.querySelector('[data-trim-size]').textContent = estimateLabel(entry ? size : null);
   if (!entry) detail.textContent = EMPTY_OUTPUT_DETAIL[tool];
   else detail.textContent = tool === 'trim' ? videoOutputDetail(details) : trimAudioOutputDetail(details);
+}
+
+function renderCompressProblem() {
+  const entry = state.compress.files[0];
+  const problem = entry && !state.compress.error ? compressControls.problem(entry, mediaDetails(entry)) : null;
+  if (!problem) return;
+  const form = forms.get('compress');
+  const feedback = form.querySelector('.form-feedback');
+  feedback.textContent = problem.message;
+  feedback.classList.toggle('is-info', problem.tone === 'info');
+  if (problem.tone === 'error') form.querySelector('.primary-button').disabled = true;
 }
 
 async function loadMediaInfo(tool, entry) {
@@ -418,21 +456,23 @@ function rememberVideoSize(tool, media) {
   renderFileList(tool);
 }
 
-function resetAudioPreview(sourceUrl = null) {
-  const media = audioPreview.element;
+function resetPlayerPreview(tool, sourceUrl = null) {
+  const preview = playerPreviews.get(tool);
+  const media = preview.element;
   media.pause();
-  audioPreview.previewFailed = false;
-  audioPreview.player.reset();
+  preview.previewFailed = false;
+  preview.player.reset();
   media.removeAttribute('src');
   if (sourceUrl) media.src = sourceUrl;
   media.load();
-  audioPreview.warning.classList.add('is-hidden');
+  preview.warning.classList.add('is-hidden');
 }
 
-function failAudioPreview() {
-  audioPreview.previewFailed = true;
-  audioPreview.player.reset();
-  audioPreview.warning.classList.remove('is-hidden');
+function failPlayerPreview(tool) {
+  const preview = playerPreviews.get(tool);
+  preview.previewFailed = true;
+  preview.player.reset();
+  preview.warning.classList.remove('is-hidden');
   render();
 }
 
@@ -480,7 +520,9 @@ function render() {
   imagesTool.renderSummary(state.images.files, imageSummaryOptions(forms.get('images')));
   imagesTool.setDisabled(Boolean(active));
   audioControls.setDisabled(Boolean(active));
-  ['audio', 'trim', 'trim_audio'].forEach(renderMediaDetails);
+  compressControls.setDisabled(Boolean(active));
+  ['audio', 'trim', 'trim_audio', 'compress'].forEach(renderMediaDetails);
+  renderCompressProblem();
   transcribeTool.render(active);
   if (active) {
     const label = TOOL_INFO[active.tool].label;
@@ -563,11 +605,11 @@ function addFiles(tool, fileList) {
     else if (error) errors.push(error);
     if (accepted.length) {
       toolState.files.forEach(releaseEntry);
-      const entry = makeEntry(file, isMediaTool(tool) || tool === 'transcribe' || tool === 'audio');
+      const entry = makeEntry(file, isMediaTool(tool) || tool === 'transcribe' || playerPreviews.has(tool));
       toolState.files = [entry];
       if (isMediaTool(tool)) resetMedia(tool, entry.url);
       if (tool === 'transcribe') transcribeTool.setAudio(entry.url, entry);
-      if (tool === 'audio') resetAudioPreview(entry.url);
+      if (playerPreviews.has(tool)) resetPlayerPreview(tool, entry.url);
       if (previewControllers.has(tool)) loadMediaInfo(tool, entry);
     }
   }
@@ -585,7 +627,7 @@ function clearFiles(tool) {
   const input = forms.get(tool).querySelector('.file-input');
   if (input) input.value = '';
   if (isMediaTool(tool)) resetMedia(tool);
-  if (tool === 'audio') resetAudioPreview();
+  if (playerPreviews.has(tool)) resetPlayerPreview(tool);
   if (previewControllers.has(tool)) loadMediaInfo(tool, null);
   if (tool === 'transcribe') transcribeTool.reset();
   renderFileList(tool);
@@ -622,7 +664,7 @@ async function chooseLocalFile(tool) {
     state[tool].files.forEach(releaseEntry);
     state[tool].files = [entry];
     if (isMediaTool(tool)) resetMedia(tool, entry.url);
-    if (tool === 'audio') resetAudioPreview(entry.url);
+    if (playerPreviews.has(tool)) resetPlayerPreview(tool, entry.url);
     if (tool === 'transcribe') transcribeTool.setAudio(localPreviewUrl(tool, picked.token), entry);
     loadMediaInfo(tool, entry);
     clearResult(tool);
@@ -647,16 +689,23 @@ async function processTool(tool) {
       ? collectImageOptions(form)
       : tool === 'audio'
         ? collectAudioOptions(form)
-        : tool === 'transcribe'
-          ? collectTranscribeOptions(form)
-          : collectTrimOptions(form);
+        : tool === 'compress'
+          ? collectCompressOptions(form, mediaDetails(toolState.files[0]))
+          : tool === 'transcribe'
+            ? collectTranscribeOptions(form)
+            : collectTrimOptions(form);
   } catch (error) {
     const invalid = isMediaTool(tool)
       ? ['start', 'end']
       : tool === 'images'
         ? [toolState.options.size_mode === 'scale' ? 'scale' : 'quality']
-        : [];
+        : tool === 'compress' ? ['target_mib'] : [];
     setError(tool, error.message, invalid);
+    return;
+  }
+  const problem = tool === 'compress' ? compressControls.problem(toolState.files[0], mediaDetails(toolState.files[0])) : null;
+  if (problem?.tone === 'error') {
+    setError(tool, problem.message, ['target_mib']);
     return;
   }
   const operation = {
@@ -811,8 +860,57 @@ document.querySelectorAll('.file-input').forEach(input => {
   });
 });
 
+const blockedTimers = new Map();
+
+function applyDropSettings(settings) {
+  document.querySelectorAll('[data-drop-title]').forEach(title => {
+    title.dataset.onText ??= title.textContent;
+    title.textContent = settings.dropEnabled ? title.dataset.onText : title.dataset.offText;
+  });
+  document.querySelectorAll('[data-drop-off-note]').forEach(note => {
+    note.textContent = DROP_OFF_NOTE;
+    note.hidden = settings.dropEnabled;
+  });
+}
+
+const dropSettings = createSettingsDialog({
+  dialog: document.querySelector('#settings'),
+  openButton: document.querySelector('#open-settings'),
+  storage: (() => { try { return localStorage; } catch { return null; } })(),
+  onChange: applyDropSettings,
+  theme: globalThis.irkTheme
+});
+const heavyFileDialog = createHeavyFileDialog(document.querySelector('#heavy-file'));
+applyDropSettings(dropSettings.current());
+
+function flashBlocked(tool) {
+  const zone = document.querySelector(`[data-drop-zone="${tool}"]`);
+  zone.classList.add('is-blocked');
+  clearTimeout(blockedTimers.get(tool));
+  blockedTimers.set(tool, setTimeout(() => zone.classList.remove('is-blocked'), 3000));
+  setError(tool, DROP_BLOCKED_MESSAGE, [], 'info');
+}
+
+async function handleDrop(tool, fileList) {
+  const files = [...fileList];
+  const decision = dropDecision(tool, files, dropSettings.current());
+  if (decision === 'blocked') {
+    flashBlocked(tool);
+    return;
+  }
+  if (decision === 'accept') {
+    addFiles(tool, files);
+    return;
+  }
+  const largest = files.reduce((max, item) => Math.max(max, item.size), 0);
+  const { choice, dontAsk } = await heavyFileDialog.ask({ kind: fileKind(tool), sizeLabel: formatBytes(largest) });
+  if (dontAsk) dropSettings.disableHeavyWarning();
+  if (choice === 'pick') chooseLocalFile(tool);
+  else if (choice === 'continue') addFiles(tool, files);
+}
+
 document.querySelectorAll('[data-drop-zone]').forEach(zone => {
-  bindDropZone(zone, zone.dataset.dropZone, addFiles, () => !state.activeJob && !pickingFile);
+  bindDropZone(zone, zone.dataset.dropZone, handleDrop, () => !state.activeJob && !pickingFile);
 });
 
 document.addEventListener('click', event => {
@@ -823,7 +921,7 @@ document.addEventListener('click', event => {
     releaseEntry(entry);
     clearResult(tool);
     setError(tool, '');
-    if ((isMediaTool(tool) || tool === 'transcribe' || tool === 'audio') && state[tool].files.length === 0) clearFiles(tool);
+    if ((isMediaTool(tool) || tool === 'transcribe' || playerPreviews.has(tool)) && state[tool].files.length === 0) clearFiles(tool);
     else {
       renderFileList(tool);
       render();
@@ -888,27 +986,32 @@ function bindMediaController(tool) {
 
 mediaControllers.forEach((_controller, tool) => bindMediaController(tool));
 
-audioPreview.player = createMediaPlayer({
-  root: audioPreview.previewWrap,
-  media: audioPreview.element,
-  onPlayError: message => setError('audio', message)
-});
-audioPreview.element.addEventListener('loadedmetadata', () => {
-  const duration = Number(audioPreview.element.duration);
-  if (!Number.isFinite(duration) || duration <= 0) {
-    failAudioPreview();
-    return;
-  }
-  audioPreview.previewFailed = false;
-  audioPreview.player.load(duration);
-  audioPreview.warning.classList.add('is-hidden');
-  rememberVideoSize('audio', audioPreview.element);
-  render();
-});
-audioPreview.element.addEventListener('error', () => {
-  if (!state.audio.files.length) return;
-  failAudioPreview();
-});
+function bindPlayerPreview(tool) {
+  const preview = playerPreviews.get(tool);
+  preview.player = createMediaPlayer({
+    root: preview.previewWrap,
+    media: preview.element,
+    onPlayError: message => setError(tool, message)
+  });
+  preview.element.addEventListener('loadedmetadata', () => {
+    const duration = Number(preview.element.duration);
+    if (!Number.isFinite(duration) || duration <= 0) {
+      failPlayerPreview(tool);
+      return;
+    }
+    preview.previewFailed = false;
+    preview.player.load(duration);
+    preview.warning.classList.add('is-hidden');
+    rememberVideoSize(tool, preview.element);
+    render();
+  });
+  preview.element.addEventListener('error', () => {
+    if (!state[tool].files.length) return;
+    failPlayerPreview(tool);
+  });
+}
+
+playerPreviews.forEach((_preview, tool) => bindPlayerPreview(tool));
 
 window.addEventListener('pagehide', event => {
   if (state.activeJob) {
@@ -944,6 +1047,7 @@ updateImageOptionVisibility(forms.get('images'));
 renderFileList('images');
 renderFileList('audio');
 renderFileList('trim');
+renderFileList('compress');
 renderFileList('trim_audio');
 renderFileList('transcribe');
 render();

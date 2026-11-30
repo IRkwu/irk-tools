@@ -40,6 +40,7 @@ from .library.router import router as library_router
 from .tools.mp4_to_mp3.service import extract_audio
 from .tools.trim_audio.service import trim_audio
 from .tools.trim_video.service import trim_video
+from .tools.compress_video.service import compress_video
 from .shared.local_files import (
     LocalTool,
     WaveformTool,
@@ -55,6 +56,7 @@ from .shared.hardware import detect_hardware
 from .shared.media_info import summarize_media
 from .shared.waveform import WaveformRunner
 from .tools.mp4_to_mp3.schemas import AudioOptions
+from .tools.compress_video.schemas import CompressOptions
 from .tools.images.schemas import ImageOptions
 from .core.jobs import JobView
 from .tools.transcribe.schemas import TranscribeOptions
@@ -84,12 +86,14 @@ _TRANSCRIBE_EXTENSIONS = {".mp3"}
 _LOCAL_EXTENSIONS = {
     "audio": _VIDEO_EXTENSIONS,
     "trim": _VIDEO_EXTENSIONS,
+    "compress": _VIDEO_EXTENSIONS,
     "trim_audio": _AUDIO_EXTENSIONS,
     "transcribe": _TRANSCRIBE_EXTENSIONS,
 }
 _LOCAL_EXTENSION_ERRORS = {
     "audio": "Usa un archivo con extensión MP4.",
     "trim": "Usa un archivo con extensión MP4.",
+    "compress": "Usa un archivo con extensión MP4.",
     "trim_audio": "Usa un archivo MP3, WAV o M4A.",
     "transcribe": "Usa un archivo MP3.",
 }
@@ -104,11 +108,14 @@ _MISSING_SELECTION = "Vuelve a seleccionar el archivo."
 
 def parse_options(
     tool: str, raw: str
-) -> ImageOptions | AudioOptions | TrimOptions | TranscribeOptions:
+) -> (
+    ImageOptions | AudioOptions | TrimOptions | CompressOptions | TranscribeOptions
+):
     models = {
         "images": ImageOptions,
         "audio": AudioOptions,
         "trim": TrimOptions,
+        "compress": CompressOptions,
         "trim_audio": TrimOptions,
         "transcribe": TranscribeOptions,
     }
@@ -388,7 +395,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         try:
             parsed_options = parse_options(tool, options)
             _validate_uploads(tool, files, limits)
-            if tool in {"audio", "trim", "trim_audio", "transcribe"}:
+            if tool in {"audio", "trim", "compress", "trim_audio", "transcribe"}:
                 try:
                     _require_video_executables()
                 except MissingExecutableError as exc:
@@ -473,6 +480,15 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 if tool == "transcribe":
                     return run_transcription(
                         job.id, source, original_name, worker_options, destination
+                    )
+                if tool == "compress":
+                    return compress_video(
+                        source,
+                        original_name,
+                        worker_options,
+                        destination,
+                        limits,
+                        on_progress=report_progress,
                     )
                 return trim_video(
                     source,
@@ -656,6 +672,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             processor = {
                 "audio": extract_audio,
                 "trim": trim_video,
+                "compress": compress_video,
                 "trim_audio": trim_audio,
             }.get(payload.tool)
 

@@ -44,7 +44,20 @@ function summary(option) {
   return copy;
 }
 
-export function createOptionPicker({ root, options, inputName, idPrefix, meters, label, onChange }) {
+export function floatingPlacement(box, viewportHeight) {
+  const below = viewportHeight - box.bottom - 12;
+  const above = box.top - 12;
+  const up = below < 240 && above > below;
+  return {
+    left: `${box.left}px`,
+    width: `${box.width}px`,
+    top: up ? 'auto' : `${box.bottom + 6}px`,
+    bottom: up ? `${viewportHeight - box.top + 6}px` : 'auto',
+    maxHeight: `${Math.max(160, (up ? above : below) - 6)}px`
+  };
+}
+
+export function createOptionPicker({ root, options, inputName, idPrefix, meters = [], label, onChange, lead = null, floating = false }) {
   const input = root.querySelector(`input[name="${inputName}"]`);
   const button = root.querySelector('.model-picker-button');
   const list = root.querySelector('.model-picker-list');
@@ -52,12 +65,16 @@ export function createOptionPicker({ root, options, inputName, idPrefix, meters,
 
   const current = () => options.find(option => option.id === input.value) ?? options[0];
 
+  const hasMeters = meters.length > 0;
+  const leadOf = option => (lead ? [lead(option)] : []);
+  const metersOf = option => (hasMeters ? [meterBox(option, meters)] : []);
+
   function renderButton() {
     const option = current();
     const chevron = node('span', 'model-chevron');
     chevron.setAttribute('aria-hidden', 'true');
-    button.replaceChildren(summary(option), meterBox(option, meters), chevron);
-    button.setAttribute('aria-label', `${label}: ${option.name}. ${capitalized(meterText(option, meters))}`);
+    button.replaceChildren(...leadOf(option), summary(option), ...metersOf(option), chevron);
+    button.setAttribute('aria-label', hasMeters ? `${label}: ${option.name}. ${capitalized(meterText(option, meters))}` : `${label}: ${option.name}`);
   }
 
   function renderList() {
@@ -66,11 +83,11 @@ export function createOptionPicker({ root, options, inputName, idPrefix, meters,
       item.id = `${idPrefix}-${option.id}`;
       item.setAttribute('role', 'option');
       item.setAttribute('aria-selected', String(option.id === input.value));
-      item.setAttribute('aria-label', `${option.name}. ${option.description} ${capitalized(meterText(option, meters))}`);
+      item.setAttribute('aria-label', hasMeters ? `${option.name}. ${option.description} ${capitalized(meterText(option, meters))}` : `${option.name}. ${option.description}`);
       item.dataset.model = option.id;
       const check = node('span', 'model-check', '✓');
       check.setAttribute('aria-hidden', 'true');
-      item.append(check, summary(option), meterBox(option, meters));
+      item.append(check, ...leadOf(option), summary(option), ...metersOf(option));
       return item;
     }));
     list.setAttribute('aria-activedescendant', `${idPrefix}-${options[active].id}`);
@@ -82,6 +99,7 @@ export function createOptionPicker({ root, options, inputName, idPrefix, meters,
     if (!open) return;
     active = Math.max(0, options.findIndex(option => option.id === input.value));
     renderList();
+    if (floating) Object.assign(list.style, floatingPlacement(button.getBoundingClientRect(), innerHeight));
     list.focus();
   }
 
@@ -125,6 +143,13 @@ export function createOptionPicker({ root, options, inputName, idPrefix, meters,
   document.addEventListener('pointerdown', event => {
     if (!list.hidden && !root.contains(event.target)) setOpen(false);
   });
+
+  if (floating) {
+    addEventListener('resize', () => setOpen(false));
+    addEventListener('scroll', event => {
+      if (event.target !== list) setOpen(false);
+    }, true);
+  }
 
   renderButton();
   return {
