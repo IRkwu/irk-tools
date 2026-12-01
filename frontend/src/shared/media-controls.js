@@ -4,8 +4,9 @@ export function bindVolumeControls(root, media) {
   const muteButton = root.querySelector('[data-trim-mute]');
   const volume = root.querySelector('[data-trim-volume]');
   const fullscreen = root.querySelector('[data-trim-fullscreen]');
-  const stage = root.matches('[data-media-player]') ? root : media.parentElement;
+  const stage = root;
   let idleTimer = 0;
+  let touchRevealing = false;
 
   function toggleFullscreen() {
     if (document.fullscreenElement) document.exitFullscreen?.();
@@ -33,6 +34,16 @@ export function bindVolumeControls(root, media) {
   });
   fullscreen?.addEventListener('click', toggleFullscreen);
   root.querySelector('.trim-player-hit')?.addEventListener('dblclick', toggleFullscreen);
+  stage.addEventListener('pointerdown', event => {
+    touchRevealing = event.pointerType === 'touch' && stage.classList.contains('is-idle');
+    wake();
+  }, true);
+  stage.addEventListener('click', event => {
+    if (!touchRevealing) return;
+    touchRevealing = false;
+    event.preventDefault();
+    event.stopPropagation();
+  }, true);
   stage.addEventListener('pointermove', wake);
   stage.addEventListener('keydown', wake);
   document.addEventListener('fullscreenchange', syncFullscreen);
