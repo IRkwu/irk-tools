@@ -75,8 +75,6 @@ const TOOL_INFO = {
 };
 
 const LIBRARY_INFO = {
-  section: 'Biblioteca',
-  label: 'Catálogos',
   heading: 'Catálogos',
   intro: 'Ordena tus transcripciones por tema y haz preguntas sobre cada catálogo.'
 };
@@ -523,8 +521,6 @@ function render() {
   const active = state.activeJob;
   const inLibrary = state.view === 'library';
   const info = inLibrary ? LIBRARY_INFO : TOOL_INFO[tool];
-  document.querySelector('#breadcrumb-section').textContent = inLibrary ? LIBRARY_INFO.section : 'Herramientas';
-  document.querySelector('#breadcrumb-current').textContent = info.label;
   document.querySelector('#page-heading').textContent = info.heading;
   document.querySelector('#page-intro').textContent = info.intro;
   toolsView.hidden = inLibrary;
