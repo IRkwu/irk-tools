@@ -87,7 +87,7 @@ _CONTENT_LENGTH_RE = re.compile(r"[0-9]+", re.ASCII)
 _IMAGE_EXTENSIONS = {".png", ".jpg", ".jpeg", ".webp"}
 _VIDEO_EXTENSIONS = {".mp4"}
 _AUDIO_EXTENSIONS = {".mp3", ".wav", ".m4a"}
-_TRANSCRIBE_EXTENSIONS = {".mp3"}
+_TRANSCRIBE_EXTENSIONS = _AUDIO_EXTENSIONS
 _LOCAL_EXTENSIONS = {
     "audio": _VIDEO_EXTENSIONS,
     "trim": _VIDEO_EXTENSIONS,
@@ -100,7 +100,7 @@ _LOCAL_EXTENSION_ERRORS = {
     "trim": "Usa un archivo con extensión MP4.",
     "compress": "Usa un archivo con extensión MP4.",
     "trim_audio": "Usa un archivo MP3, WAV o M4A.",
-    "transcribe": "Usa un archivo MP3.",
+    "transcribe": "Usa un archivo MP3, WAV o M4A.",
 }
 _PREVIEW_MEDIA_TYPES = {
     ".mp4": "video/mp4",
@@ -170,7 +170,7 @@ def _validate_uploads(tool: str, files: list[UploadFile], settings: Settings) ->
         if len(files) != 1:
             raise HTTPException(
                 status_code=422,
-                detail="Selecciona un solo archivo MP3.",
+                detail="Selecciona un solo archivo de audio.",
             )
         allowed_extensions = _TRANSCRIBE_EXTENSIONS
     else:
@@ -185,10 +185,8 @@ def _validate_uploads(tool: str, files: list[UploadFile], settings: Settings) ->
         if _extension(upload.filename) not in allowed_extensions:
             if tool == "images":
                 detail = "Usa archivos PNG, JPEG o WebP."
-            elif tool == "trim_audio":
+            elif tool in ("trim_audio", "transcribe"):
                 detail = "Usa un archivo MP3, WAV o M4A."
-            elif tool == "transcribe":
-                detail = "Usa un archivo MP3."
             else:
                 detail = "Usa un archivo con extensión MP4."
             raise HTTPException(status_code=422, detail=detail)

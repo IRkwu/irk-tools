@@ -406,11 +406,11 @@
                   <div class="drop-area compact-drop trim-drop transcribe-drop" data-drop-zone="transcribe">
                     <div class="trim-empty">
                       <span class="upload-icon" aria-hidden="true"><svg class="icon" viewBox="0 0 24 24"><path d="M12 16V4m-5 5 5-5 5 5M4 16v4h16v-4"/></svg></span>
-                      <strong data-drop-title data-off-text="Selecciona un MP3">Arrastra un MP3 aquí</strong><p>MP3 · Un archivo por transcripción</p>
+                      <strong data-drop-title data-off-text="Selecciona un archivo de audio">Arrastra un audio aquí</strong><p>MP3, WAV o M4A · Un archivo por transcripción</p>
                       <p class="drop-off-note" data-drop-off-note hidden></p>
                       <button class="choose-button" type="button" data-choose="transcribe">Seleccionar archivo</button>
                     </div>
-                    <input class="visually-hidden file-input" id="transcribe-file" type="file" accept=".mp3,audio/mpeg" tabindex="-1" aria-label="Seleccionar un archivo MP3 para transcribir" aria-describedby="transcribe-file-hint transcribe-error">
+                    <input class="visually-hidden file-input" id="transcribe-file" type="file" accept=".mp3,.wav,.m4a,audio/mpeg,audio/wav,audio/mp4" tabindex="-1" aria-label="Seleccionar un archivo MP3, WAV o M4A para transcribir" aria-describedby="transcribe-file-hint transcribe-error">
                     <div class="trim-file-row">
                       <ul class="file-list single-file-list" id="transcribe-list" aria-label="Audio seleccionado"></ul>
                       <button class="text-button trim-replace" type="button" data-choose="transcribe">Cambiar</button>
@@ -431,7 +431,7 @@
                       </div>
                     </div>
                   </div>
-                  <p class="field-hint" id="transcribe-file-hint">MP3 · Hasta 5 GiB por archivo.</p>
+                  <p class="field-hint" id="transcribe-file-hint">MP3, WAV o M4A · Hasta 5 GiB por archivo.</p>
                 </div>
                 <div class="workflow-column options-column">
                   <h2 class="step-heading"><span class="step-number">2</span><span>Configura la transcripción</span></h2>

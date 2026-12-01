@@ -31,7 +31,7 @@ Guarda un fragmento de un archivo MP3, WAV o M4A, con el mismo formato de tiempo
 
 ### Transcribir audio
 
-Convierte un MP3 en texto con Whisper, de forma local. El texto aparece a medida que avanza el proceso, y la transcripción se puede cancelar en cualquier momento.
+Convierte un audio MP3, WAV o M4A en texto con Whisper, de forma local. WAV y M4A se convierten antes a MP3, que es el formato que guarda la biblioteca. El texto aparece a medida que avanza el proceso, y la transcripción se puede cancelar en cualquier momento.
 
 - **Modelos:** Small es el equilibrado y viene por defecto, Base es más rápido y menos preciso, y Turbo es más preciso pero usa más memoria de GPU.
 - **Idioma:** español, inglés, portugués o detección automática.

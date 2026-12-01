@@ -68,7 +68,7 @@ const TOOL_INFO = {
   transcribe: {
     label: 'Transcribir audio',
     heading: 'Transcribir audio',
-    intro: 'Convierte un MP3 en texto con Whisper, sin salir de este equipo.',
+    intro: 'Convierte un audio MP3, WAV o M4A en texto con Whisper, sin salir de este equipo.',
     action: 'Transcribir audio',
     format: () => 'TXT'
   }
@@ -588,11 +588,10 @@ function showLibrary(target = null) {
 
 function validateMediaFile(tool, file) {
   const name = file.name.toLowerCase();
-  if (tool === 'transcribe' && !name.endsWith('.mp3')) return 'Usa un archivo MP3.';
-  if (tool === 'transcribe') return file.size > MAX_MEDIA_BYTES ? 'El archivo supera el límite de 5 GiB.' : '';
-  if (tool === 'trim_audio' && !/\.(mp3|wav|m4a)$/.test(name)) {
+  if ((tool === 'trim_audio' || tool === 'transcribe') && !/\.(mp3|wav|m4a)$/.test(name)) {
     return 'Usa un archivo MP3, WAV o M4A.';
   }
+  if (tool === 'transcribe') return file.size > MAX_MEDIA_BYTES ? 'El archivo supera el límite de 5 GiB.' : '';
   if (tool !== 'trim_audio' && !name.endsWith('.mp4')) return 'Usa un archivo con extensión MP4.';
   if (tool !== 'trim_audio') return file.size > MAX_VIDEO_BYTES ? 'El archivo supera el límite de 75 GiB.' : '';
   if (file.size > MAX_MEDIA_BYTES) return 'El archivo supera el límite de 5 GiB.';
@@ -631,7 +630,7 @@ function addFiles(tool, fileList) {
   } else {
     const file = files.at(-1);
     const error = validateMediaFile(tool, file);
-    if (files.length > 1) errors.push(tool === 'trim_audio' ? 'Selecciona un solo archivo de audio.' : tool === 'transcribe' ? 'Selecciona un solo archivo MP3.' : 'Selecciona un solo archivo MP4.');
+    if (files.length > 1) errors.push(tool === 'trim_audio' || tool === 'transcribe' ? 'Selecciona un solo archivo de audio.' : 'Selecciona un solo archivo MP4.');
     if (!error && files.length === 1) accepted = [file];
     else if (error) errors.push(error);
     if (accepted.length) {

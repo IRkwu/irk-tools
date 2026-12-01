@@ -18,7 +18,13 @@ from ...core.jobs import (
     Result,
     safe_output_name,
 )
-from ...shared.ffmpeg import _creation_options, _find_executable, _validate_audio_source
+from ...shared.ffmpeg import (
+    _creation_options,
+    _find_executable,
+    _ignore_progress,
+    _run_output,
+    _validate_audio_source,
+)
 from .schemas import TranscribeOptions
 
 
@@ -164,6 +170,46 @@ def _write_outputs(
     )
 
 
+TRANSCRIBE_SUFFIXES = {".mp3", ".wav", ".m4a"}
+
+
+def _convert_to_mp3(
+    source_path: Path, demuxer: str, display_name: str, output_dir: Path, limits: Settings, duration: float
+) -> Path:
+    output = output_dir / "audio.mp3"
+    args = [
+        "-nostdin",
+        "-y",
+        "-v",
+        "error",
+        "-protocol_whitelist",
+        "file,pipe",
+        "-f",
+        demuxer,
+        "-i",
+        str(source_path),
+        "-map",
+        "0:a:0",
+        "-vn",
+        "-c:a",
+        "libmp3lame",
+        "-q:a",
+        "2",
+        str(output),
+    ]
+    _run_output(
+        _find_executable("ffmpeg"),
+        args,
+        limits.process_timeout_seconds,
+        "convertir a MP3 el audio de",
+        display_name,
+        output,
+        duration,
+        _ignore_progress,
+    )
+    return output
+
+
 def transcribe_audio(
     source: str | Path,
     original_filename: str | Path,
@@ -179,18 +225,20 @@ def transcribe_audio(
     command = launcher_command()
     ffprobe = _find_executable("ffprobe")
     try:
-        source_path, _display_name, _metadata, probed_duration, _demuxer = _validate_audio_source(
+        source_path, display_name, _metadata, probed_duration, demuxer = _validate_audio_source(
             source, original_filename, limits, ffprobe
         )
     except MissingExecutableError:
         raise
     except ProcessingError as exc:
         raise CodedProcessingError(ERROR_MESSAGES["audio_invalid"], "audio_invalid") from exc
-    if Path(str(original_filename).replace("\\", "/")).suffix.casefold() != ".mp3":
-        raise ProcessingError("Usa un archivo MP3.")
+    if Path(str(original_filename).replace("\\", "/")).suffix.casefold() not in TRANSCRIBE_SUFFIXES:
+        raise ProcessingError("Usa un archivo MP3, WAV o M4A.")
 
     output_dir = Path(destination).resolve()
     output_dir.mkdir(parents=True, exist_ok=True)
+    if demuxer != "mp3":
+        source_path = _convert_to_mp3(source_path, demuxer, display_name, output_dir, limits, probed_duration)
     request_path = output_dir / "request.json"
     request_path.write_text(
         json.dumps(
