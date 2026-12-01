@@ -49,12 +49,14 @@ export function createLibraryView({ root, audio, dialog, menu, iconPopover }) {
     catalogForm: null,
     renaming: false,
     renameError: '',
+    rowRename: null,
     askEnabled: false,
     layout: readLayout()
   };
   let docsToken = 0;
   let docToken = 0;
   let searchTimer = 0;
+  let renderingDocs = false;
   let drag = null;
   let menuTarget = null;
   let menuAnchor = null;
@@ -170,17 +172,7 @@ export function createLibraryView({ root, audio, dialog, menu, iconPopover }) {
       'data-id': catalog.id,
       'aria-current': selected ? 'true' : false
     }, catalogIcon(catalog), el('span', {}, catalog.name), el('b', {}, String(catalogCount(catalog.id))));
-    const more = catalog.id === NO_CATALOG ? null : el('button', {
-      class: 'catalog-more',
-      id: `library-catalog-more-${catalog.id}`,
-      type: 'button',
-      'data-action': 'catalog-menu',
-      'data-id': catalog.id,
-      'aria-haspopup': 'menu',
-      'aria-label': `Opciones de ${catalog.name}`,
-      title: 'Opciones'
-    }, icon('more'));
-    return el('div', { class: 'catalog-row' }, link, more);
+    return el('div', { class: 'catalog-row' }, link);
   }
 
   const railCatalog = catalog => el('button', {
@@ -255,21 +247,42 @@ export function createLibraryView({ root, audio, dialog, menu, iconPopover }) {
         el('button', { class: 'rail-button', id: 'library-rail-new-catalog', type: 'button', 'data-action': 'new-catalog', title: 'Nuevo catálogo', 'aria-label': 'Nuevo catálogo' }, icon('plus'))));
   }
 
+  function docRow(doc) {
+    const editing = state.rowRename?.id === doc.id ? state.rowRename : null;
+    if (editing) {
+      return el('form', { class: `doc-row is-renaming${state.docId === doc.id ? ' is-selected' : ''}`, 'data-form': 'row-rename', 'data-id': doc.id, novalidate: true },
+        el('label', { class: 'visually-hidden', for: 'library-row-rename' }, 'Título de la transcripción'),
+        el('input', { id: 'library-row-rename', name: 'title', type: 'text', maxlength: 120, autocomplete: 'off', value: editing.title }),
+        editing.error ? el('p', { class: 'library-form-error', role: 'alert' }, editing.error) : null,
+        el('span', { class: 'doc-meta' }, docMeta(doc)));
+    }
+    return el('button', {
+      class: `doc-row${state.docId === doc.id ? ' is-selected' : ''}`,
+      id: `library-doc-${doc.id}`,
+      type: 'button',
+      'data-action': 'open-doc',
+      'data-id': doc.id
+    }, el('span', { class: 'doc-title' }, doc.title), el('span', { class: 'doc-meta' }, docMeta(doc)));
+  }
+
   function docList() {
     if (state.docs.length) {
-      return el('div', { class: 'doc-list' }, state.docs.map(doc => el('button', {
-        class: `doc-row${state.docId === doc.id ? ' is-selected' : ''}`,
-        id: `library-doc-${doc.id}`,
-        type: 'button',
-        'data-action': 'open-doc',
-        'data-id': doc.id
-      }, el('span', { class: 'doc-title' }, doc.title), el('span', { class: 'doc-meta' }, docMeta(doc)))));
+      return el('div', { class: 'doc-list' }, state.docs.map(docRow));
     }
     if (state.query.trim()) return el('div', { class: 'doc-list' }, el('p', { class: 'doc-meta' }, 'No hay coincidencias.'));
     return el('div', { class: 'doc-list' }, el('div', { class: 'empty-note' }, el('strong', {}, 'Catálogo vacío'), 'Guarda aquí una transcripción desde Transcribir audio.'));
   }
 
   function renderDocs() {
+    renderingDocs = true;
+    try {
+      fillDocsColumn();
+    } finally {
+      renderingDocs = false;
+    }
+  }
+
+  function fillDocsColumn() {
     const catalog = currentCatalog() ?? NONE_CATALOG;
     docsColumn.replaceChildren(
       el('div', { class: 'col-full' },
@@ -311,7 +324,7 @@ export function createLibraryView({ root, audio, dialog, menu, iconPopover }) {
     }
     return el('header', { class: 'reader-head' },
       el('div', { class: 'reader-title' },
-        el('h2', {}, doc.title),
+        el('h2', { id: 'library-reader-title' }, doc.title),
         el('button', { class: 'catalog-more', id: 'library-doc-more', type: 'button', 'data-action': 'doc-menu', 'aria-haspopup': 'menu', 'aria-label': `Opciones de ${doc.title}`, title: 'Opciones' }, icon('more'))),
       meta);
   }
@@ -457,6 +470,7 @@ export function createLibraryView({ root, audio, dialog, menu, iconPopover }) {
     state.pane = 'docs';
     state.catalogForm = null;
     state.renaming = false;
+    state.rowRename = null;
     applyLayout();
     keepFocus(renderCatalogs);
   }
@@ -585,25 +599,118 @@ export function createLibraryView({ root, audio, dialog, menu, iconPopover }) {
 
   function openDocMenu(row) {
     if (menu.matches(':popover-open') && menuTarget?.type === 'doc' && menuTarget.id === row.dataset.id) return;
-    openMenu(row, { type: 'doc', id: row.dataset.id }, docMenuItems);
+    openMenu(row, { type: 'doc', id: row.dataset.id, from: 'row' }, docMenuItems);
   }
 
-  async function removeDoc() {
-    const doc = state.doc;
-    if (!doc) return;
-    const accepted = await confirmDelete(`Eliminar ${doc.title}`, 'Se borrarán el texto y el audio. No se puede deshacer.');
+  const catalogMenuItems = [
+    { action: 'edit', label: 'Editar' },
+    { action: 'delete', label: 'Eliminar', danger: true }
+  ];
+
+  function openCatalogMenu(link) {
+    if (menu.matches(':popover-open') && menuTarget?.type === 'catalog' && menuTarget.id === link.dataset.id) return;
+    openMenu(link, { type: 'catalog', id: link.dataset.id }, catalogMenuItems);
+  }
+
+  async function removeDoc(id) {
+    const title = state.doc?.id === id ? state.doc.title : state.docs.find(doc => doc.id === id)?.title;
+    if (!title) return;
+    const accepted = await confirmDelete(`Eliminar ${title}`, 'Se borrarán el texto y el audio. No se puede deshacer.');
     if (!accepted) return;
-    player.release();
+    const open = state.doc?.id === id;
+    if (open) player.release();
     try {
-      await api.deleteTranscript(doc.id);
+      await api.deleteTranscript(id);
     } catch (error) {
-      renderDetail();
+      if (open) renderDetail();
       throw error;
     }
-    state.docId = null;
-    pendingSeek = null;
-    state.doc = null;
+    if (state.docId === id) {
+      state.docId = null;
+      pendingSeek = null;
+      state.doc = null;
+    }
     await reload();
+  }
+
+  function startRowRename(id) {
+    const doc = state.docs.find(entry => entry.id === id);
+    if (!doc) return;
+    state.rowRename = { id, title: doc.title, error: '', saving: false };
+    renderDocs();
+    const input = document.getElementById('library-row-rename');
+    input?.focus();
+    input?.select();
+  }
+
+  function cancelRowRename() {
+    const id = state.rowRename?.id;
+    state.rowRename = null;
+    renderDocs();
+    document.getElementById(`library-doc-${id}`)?.focus();
+  }
+
+  function replaceRowForm(id) {
+    const doc = state.docs.find(entry => entry.id === id);
+    const form = root.querySelector('[data-form="row-rename"]');
+    if (!doc || !form) return;
+    renderingDocs = true;
+    try {
+      form.replaceWith(docRow(doc));
+    } finally {
+      renderingDocs = false;
+    }
+  }
+
+  async function commitRowRename({ fromBlur = false } = {}) {
+    const current = state.rowRename;
+    if (!current || current.saving) return;
+    const input = document.getElementById('library-row-rename');
+    const title = String(input?.value ?? '').trim();
+    const original = state.docs.find(doc => doc.id === current.id)?.title;
+    current.title = input?.value ?? current.title;
+    if (title === original || (fromBlur && !title)) {
+      if (fromBlur) {
+        state.rowRename = null;
+        replaceRowForm(current.id);
+      } else {
+        cancelRowRename();
+      }
+      return;
+    }
+    const fail = text => {
+      current.error = text;
+      if (fromBlur) {
+        current.saving = false;
+        replaceRowForm(current.id);
+        return;
+      }
+      renderDocs();
+      document.getElementById('library-row-rename')?.focus();
+      current.saving = false;
+    };
+    current.saving = true;
+    if (!title) {
+      fail('Escribe un título.');
+      return;
+    }
+    let updated;
+    try {
+      updated = await api.updateTranscript(current.id, { title });
+    } catch (error) {
+      if (state.rowRename === current) fail(error?.message || 'No se pudo renombrar.');
+      else throw error;
+      return;
+    }
+    if (state.doc?.id === current.id) {
+      state.doc.title = updated.title;
+      const heading = document.getElementById('library-reader-title');
+      if (heading) heading.textContent = updated.title;
+      document.getElementById('library-doc-more')?.setAttribute('aria-label', `Opciones de ${updated.title}`);
+    }
+    if (state.rowRename === current) state.rowRename = null;
+    await loadDocs();
+    if (!fromBlur) document.getElementById(`library-doc-${current.id}`)?.focus();
   }
 
   async function submitCatalog(form) {
@@ -731,11 +838,7 @@ export function createLibraryView({ root, audio, dialog, menu, iconPopover }) {
       state.tab = button.dataset.value;
       keepFocus(renderDetail);
     },
-    'catalog-menu': button => openMenu(button, { type: 'catalog', id: button.dataset.id }, [
-      { action: 'edit', label: 'Editar' },
-      { action: 'delete', label: 'Eliminar', danger: true }
-    ]),
-    'doc-menu': button => openMenu(button, { type: 'doc', id: state.doc?.id }, docMenuItems),
+    'doc-menu': button => openMenu(button, { type: 'doc', id: state.doc?.id, from: 'reader' }, docMenuItems),
     'cancel-rename': () => {
       state.renaming = false;
       state.renameError = '';
@@ -777,6 +880,8 @@ export function createLibraryView({ root, audio, dialog, menu, iconPopover }) {
         label: entry.name,
         checked: entry.current
       })));
+    } else if (item.dataset.menuAction === 'rename' && target.from === 'row') {
+      startRowRename(target.id);
     } else if (item.dataset.menuAction === 'rename') {
       run(async () => {
         if (state.doc?.id !== target.id || state.pane !== 'detail' || state.tab !== 'text') await openDoc(target.id);
@@ -788,11 +893,13 @@ export function createLibraryView({ root, audio, dialog, menu, iconPopover }) {
         input?.focus();
         input?.select();
       });
+    } else if (target.from === 'row') {
+      run(() => removeDoc(target.id));
     } else {
       run(async () => {
         if (state.doc?.id !== target.id || state.pane !== 'detail' || state.tab !== 'text') await openDoc(target.id);
         if (state.doc?.id !== target.id) return;
-        await removeDoc();
+        await removeDoc(target.id);
       });
     }
   });
@@ -801,11 +908,19 @@ export function createLibraryView({ root, audio, dialog, menu, iconPopover }) {
   const PRESS_TOLERANCE = 10;
   let press = null;
 
+  const menuEntry = node => {
+    const row = node.closest('button.doc-row');
+    if (row) return { element: row, open: openDocMenu };
+    const link = node.closest('.catalog-link');
+    if (link && link.dataset.id !== NO_CATALOG) return { element: link, open: openCatalogMenu };
+    return null;
+  };
+
   root.addEventListener('contextmenu', event => {
-    const row = event.target.closest('.doc-row');
-    if (!row) return;
+    const entry = menuEntry(event.target);
+    if (!entry) return;
     event.preventDefault();
-    openDocMenu(row);
+    entry.open(entry.element);
   });
   const DOC_DRAG_TYPE = 'application/x-irk-transcript';
   const dropTarget = event => (event.dataTransfer?.types.includes(DOC_DRAG_TYPE)
@@ -813,7 +928,7 @@ export function createLibraryView({ root, audio, dialog, menu, iconPopover }) {
     : null);
   const clearDropTargets = () => root.querySelectorAll('.is-drop-target').forEach(node => node.classList.remove('is-drop-target'));
   root.addEventListener('dragstart', event => {
-    const row = event.target.closest?.('.doc-row');
+    const row = event.target.closest?.('button.doc-row');
     if (!row) return;
     event.dataTransfer.setData(DOC_DRAG_TYPE, row.dataset.id);
     event.dataTransfer.effectAllowed = 'move';
@@ -847,15 +962,15 @@ export function createLibraryView({ root, audio, dialog, menu, iconPopover }) {
     run(() => moveDoc(id, catalogId));
   });
   root.addEventListener('pointerdown', event => {
-    const row = event.target.closest('.doc-row');
-    if (!row) return;
-    row.draggable = event.pointerType === 'mouse';
-    if (event.pointerType !== 'touch') return;
+    const docRowButton = event.target.closest('button.doc-row');
+    if (docRowButton) docRowButton.draggable = event.pointerType === 'mouse';
+    const entry = menuEntry(event.target);
+    if (!entry || event.pointerType !== 'touch') return;
     clearTimeout(press?.timer);
     press = { x: event.clientX, y: event.clientY, fired: false };
     press.timer = setTimeout(() => {
       press.fired = true;
-      openDocMenu(row);
+      entry.open(entry.element);
     }, LONG_PRESS_MS);
   });
   root.addEventListener('pointermove', event => {
@@ -883,10 +998,17 @@ export function createLibraryView({ root, audio, dialog, menu, iconPopover }) {
     const kind = event.target.dataset.form;
     if (kind === 'catalog') run(() => submitCatalog(event.target));
     if (kind === 'rename') run(() => submitRename(event.target));
+    if (kind === 'row-rename') run(commitRowRename);
+  });
+
+  root.addEventListener('focusout', event => {
+    if (renderingDocs) return;
+    if (event.target.id === 'library-row-rename' && document.hasFocus()) run(() => commitRowRename({ fromBlur: true }));
   });
 
   root.addEventListener('input', event => {
     if (event.target.id === 'library-catalog-name' && state.catalogForm) state.catalogForm.name = event.target.value;
+    if (event.target.id === 'library-row-rename' && state.rowRename) state.rowRename.title = event.target.value;
     if (event.target.id !== 'library-search') return;
     state.query = event.target.value;
     clearTimeout(searchTimer);
@@ -894,6 +1016,11 @@ export function createLibraryView({ root, audio, dialog, menu, iconPopover }) {
   });
 
   root.addEventListener('keydown', event => {
+    if (event.key === 'Escape' && event.target.id === 'library-row-rename') {
+      event.preventDefault();
+      cancelRowRename();
+      return;
+    }
     if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
     const name = Object.keys(columns).find(key => columns[key].resizer === event.target);
     if (!name) return;
