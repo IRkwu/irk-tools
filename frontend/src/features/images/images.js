@@ -90,7 +90,7 @@ export function updateImageOptionVisibility(form) {
   const qualityOutput = form.querySelector('#image-quality-output');
   const scaleOutput = form.querySelector('#image-scale-output');
   qualityOutput.value = `${quality.value} %`;
-  scaleOutput.value = `${scale.value} %`;
+  scaleOutput.value = scale.value;
   quality.setAttribute('aria-valuetext', `${quality.value} %`);
   scale.setAttribute('aria-valuetext', `${scale.value} %`);
   form.querySelector('#quality-group').hidden = format === 'png';

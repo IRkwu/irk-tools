@@ -100,15 +100,22 @@
                     <span class="switch-copy"><strong>Redimensionar</strong><small id="image-resize-detail">Conserva el tamaño original</small></span>
                     <input class="switch-input" type="checkbox" name="resize" role="switch" aria-describedby="image-resize-detail images-error">
                   </label>
-                  <div class="field-group range-field conditional-fields" id="scale-fields" hidden>
-                    <label class="image-range-label" for="image-scale">Escala <output id="image-scale-output" for="image-scale">50 %</output></label>
-                    <input id="image-scale" name="scale" type="range" min="10" max="200" step="1" value="50" aria-describedby="images-error">
-                    <div class="scale-presets" role="group" aria-label="Atajos de escala">
-                      <button type="button" data-scale-preset="25" aria-pressed="false">25 %</button>
-                      <button type="button" data-scale-preset="50" aria-pressed="true">50 %</button>
-                      <button type="button" data-scale-preset="75" aria-pressed="false">75 %</button>
-                      <button type="button" data-scale-preset="100" aria-pressed="false">100 %</button>
-                      <button type="button" data-scale-preset="150" aria-pressed="false">150 %</button>
+                  <div class="field-group conditional-fields" id="scale-fields" hidden>
+                    <label class="field-label" for="image-scale">Escala</label>
+                    <div class="size-box">
+                      <div class="size-main"><output class="size-value" id="image-scale-output" for="image-scale">50</output><span class="size-unit">%</span></div>
+                      <div class="size-slider">
+                        <input id="image-scale" name="scale" type="range" min="10" max="200" step="1" value="50" aria-describedby="images-error">
+                        <div class="size-limits" aria-hidden="true"><span>10 %</span><span>200 %</span></div>
+                      </div>
+                      <div class="size-chips" role="group" aria-label="Atajos de escala">
+                        <button type="button" data-scale-preset="25" aria-pressed="false">25 %</button>
+                        <button type="button" data-scale-preset="50" aria-pressed="true">50 %</button>
+                        <button type="button" data-scale-preset="75" aria-pressed="false">75 %</button>
+                        <button type="button" data-scale-preset="100" aria-pressed="false">100 %</button>
+                        <button type="button" data-scale-preset="150" aria-pressed="false">150 %</button>
+                        <button type="button" data-scale-preset="200" aria-pressed="false">200 %</button>
+                      </div>
                     </div>
                   </div>
                   <div class="choice-card empty-state"><span class="format-badge" data-image-badge>PNG</span><div><h3 data-image-output-name>Imágenes convertidas</h3><p data-image-output-detail>Una imagen o un ZIP con el lote</p></div></div>

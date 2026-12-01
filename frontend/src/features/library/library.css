@@ -260,6 +260,11 @@ button.cite:hover { border-color: var(--accent); }
   .explorer-column .reader-text { max-height: 430px; flex-basis: auto; }
   .explorer-column .ask-log { max-height: 430px; flex-basis: auto; }
 }
+@media (min-width: 561px) and (max-width: 820px) {
+  .explorer { height: max(520px, calc(100dvh - 156px)); }
+  .explorer-column { height: 100%; }
+  .explorer-column .reader-text, .explorer-column .ask-log { flex: 1 1 0; max-height: none; }
+}
 @media (max-width: 560px) {
   .sidebar .library-label { display: block; margin: 12px 0 5px; }
   .ask-composer { grid-template-columns: 1fr; }
