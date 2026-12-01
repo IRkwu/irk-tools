@@ -343,6 +343,10 @@ input[readonly] { color: var(--muted); }
 .file-copy small { display: block; margin-top: 4px; color: var(--subtle); font-size: 12px; }
 .remove-file, .text-button { min-height: 44px; padding: 0 8px; border: 0; border-radius: 6px; background: transparent; color: var(--accent-text); font-size: 12px; }
 .remove-file:hover, .text-button:hover { background: var(--surface-selected); }
+.upload-track { display: block; height: 4px; margin-top: 6px; overflow: hidden; border-radius: 2px; background: var(--surface-selected); }
+.upload-fill { display: block; width: 0; height: 100%; border-radius: 2px; background: var(--accent); transition: width .25s ease; }
+.file-meta.is-failed { color: var(--danger); }
+.file-meta .text-button { min-height: 32px; margin-left: 6px; padding: 0 6px; }
 .clear-files { margin-top: 5px; }
 .empty-state { display: flex; align-items: center; gap: 11px; }
 .empty-state h3 { margin: 0; color: var(--muted); font-size: 13px; font-weight: 650; }

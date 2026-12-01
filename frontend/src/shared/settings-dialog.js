@@ -1,4 +1,4 @@
-import { readDropSettings, settingsDetails, writeDropSettings } from './drop-settings.js';
+import { REMOTE_FILES_NOTE, readDropSettings, settingsDetails, writeDropSettings } from './drop-settings.js';
 import { createOptionPicker } from './option-picker.js';
 
 export function infoPlacement(box, viewportWidth, viewportHeight) {
@@ -55,11 +55,18 @@ function bindInfo(dialog) {
 export function createSettingsDialog({ dialog, openButton, storage, onChange, theme }) {
   const dropSwitch = dialog.querySelector('#drag-switch');
   const warnSwitch = dialog.querySelector('#warn-switch');
+  const remote = dialog.dataset.remote === 'true';
   let settings = readDropSettings(storage);
 
+  function effective() {
+    return remote ? { ...settings, dropEnabled: true } : settings;
+  }
+
   function render() {
-    const details = settingsDetails(settings);
-    dropSwitch.checked = settings.dropEnabled;
+    const details = settingsDetails(settings, remote);
+    dropSwitch.checked = remote || settings.dropEnabled;
+    dropSwitch.disabled = remote;
+    dropSwitch.closest('.switch-card').classList.toggle('is-disabled', remote);
     warnSwitch.checked = settings.heavyWarning;
     warnSwitch.disabled = details.warningDisabled;
     dialog.querySelector('#warn-card').classList.toggle('is-disabled', details.warningDisabled);
@@ -71,7 +78,7 @@ export function createSettingsDialog({ dialog, openButton, storage, onChange, th
     settings = { ...settings, ...next };
     writeDropSettings(storage, settings);
     render();
-    onChange(settings);
+    onChange(effective());
   }
 
   dropSwitch.addEventListener('change', () => update({ dropEnabled: dropSwitch.checked }));
@@ -79,10 +86,13 @@ export function createSettingsDialog({ dialog, openButton, storage, onChange, th
   openButton.addEventListener('click', () => dialog.showModal());
   bindAppearance(dialog, theme);
   bindInfo(dialog);
+  const remoteNote = dialog.querySelector('#remote-files-note');
+  remoteNote.textContent = REMOTE_FILES_NOTE;
+  remoteNote.hidden = !remote;
   render();
 
   return {
-    current: () => settings,
+    current: effective,
     disableHeavyWarning: () => update({ heavyWarning: false })
   };
 }

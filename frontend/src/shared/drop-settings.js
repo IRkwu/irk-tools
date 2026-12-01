@@ -38,14 +38,31 @@ export function dropDecision(tool, files, settings) {
   return 'accept';
 }
 
-export function heavyFileText({ kind, sizeLabel }) {
+export const REMOTE_FILES_NOTE = 'En este dispositivo los archivos siempre se suben por la red al PC.';
+
+export function heavyFileText({ kind, sizeLabel, remote = false }) {
+  const title = `Este ${kind} pesa ${sizeLabel}`;
+  if (remote) {
+    return {
+      title,
+      lead: 'Se sube por la red al PC antes de poder verlo y procesarlo.',
+      upload: 'Por Wi-Fi puede tardar bastante. Mantén esta pestaña abierta.'
+    };
+  }
   return {
-    title: `Este ${kind} pesa ${sizeLabel}`,
+    title,
     upload: `Primero se sube una copia completa de ${sizeLabel} y recién después se procesa. Puede tardar varios minutos y ocupa ese espacio mientras dura el trabajo.`
   };
 }
 
-export function settingsDetails(settings) {
+export function settingsDetails(settings, remote = false) {
+  if (remote) {
+    return {
+      drop: 'Arrastrar y seleccionar suben el archivo',
+      warning: settings.heavyWarning ? 'Avisa antes de subir los de más de 5 GiB' : 'No se mostrará ningún aviso',
+      warningDisabled: false
+    };
+  }
   return {
     drop: settings.dropEnabled ? 'Puedes soltar archivos o usar «Seleccionar archivo»' : 'Solo con «Seleccionar archivo»',
     warning: !settings.dropEnabled

@@ -2,11 +2,10 @@ from __future__ import annotations
 
 from collections.abc import Callable
 import logging
-import re
 import sqlite3
 from typing import Annotated, Literal, TypeVar
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
+from fastapi import APIRouter, HTTPException, Query, Request, Response
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, ValidationError
@@ -31,17 +30,7 @@ logger = logging.getLogger(__name__)
 ModelT = TypeVar("ModelT", bound=BaseModel)
 ResultT = TypeVar("ResultT")
 
-LOCAL_HOST = re.compile(r"(?:127\.0\.0\.1|localhost)(?::\d{1,5})?", re.IGNORECASE)
-FORBIDDEN_HOST_MESSAGE = "Origen no permitido."
-
-
-def _require_local_host(request: Request) -> None:
-    hosts = request.headers.getlist("host")
-    if len(hosts) != 1 or LOCAL_HOST.fullmatch(hosts[0]) is None:
-        raise HTTPException(status_code=403, detail=FORBIDDEN_HOST_MESSAGE)
-
-
-router = APIRouter(prefix="/api/library", dependencies=[Depends(_require_local_host)])
+router = APIRouter(prefix="/api/library")
 
 
 async def _body(request: Request, model: type[ModelT]) -> ModelT:

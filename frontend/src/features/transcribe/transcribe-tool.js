@@ -389,6 +389,9 @@ export function createTranscribeTool({ form, requestRender, fetchSegments, fetch
   });
 
   return {
+    reloadWave(entry) {
+      loadWave(entry);
+    },
     setAudio(url, entry) {
       sourceName = entry?.file.name ?? '';
       wave.setDuration(0);

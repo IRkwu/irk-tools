@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from ipaddress import IPv4Network, IPv6Network, ip_network
 import math
 import os
 from pathlib import Path
@@ -20,6 +21,20 @@ CLEANUP_INTERVAL_SECONDS = 60
 PROCESS_TIMEOUT_SECONDS = 1800
 VIDEO_PROCESS_TIMEOUT_SECONDS = 21600
 TRANSCRIBE_TIMEOUT_SECONDS = 21600
+UPLOAD_CHUNK_BYTES = 32 * 1024**2
+UPLOAD_TTL_SECONDS = 3600
+PRIVATE_NETWORKS = tuple(
+    ip_network(value)
+    for value in (
+        "10.0.0.0/8",
+        "172.16.0.0/12",
+        "192.168.0.0/16",
+        "169.254.0.0/16",
+        "fc00::/7",
+        "fe80::/10",
+    )
+)
+ENV_PATH = Path(__file__).resolve().parents[2] / ".env"
 
 
 def _default_root_dir() -> Path:
@@ -45,6 +60,34 @@ def default_library_dir(repo_dir: Path) -> Path:
     return repo_dir / "datos" / "biblioteca"
 
 
+def _config_value(key: str) -> str:
+    value = os.environ.get(key)
+    if value is None:
+        value = _read_env_value(ENV_PATH, key)
+    return (value or "").strip()
+
+
+def _split_list(raw: str) -> list[str]:
+    return [item.strip() for item in raw.split(",") if item.strip()]
+
+
+def parse_lan_hosts(raw: str) -> tuple[str, ...]:
+    return tuple(item.casefold() for item in _split_list(raw))
+
+
+def parse_lan_clients(raw: str) -> tuple[IPv4Network | IPv6Network, ...]:
+    networks: list[IPv4Network | IPv6Network] = []
+    for item in _split_list(raw):
+        network = ip_network(item, strict=False)
+        if not any(
+            network.version == private.version and network.subnet_of(private)
+            for private in PRIVATE_NETWORKS
+        ):
+            raise ValueError(f"TOOLS_LAN_CLIENTS solo admite IPs privadas: {item}")
+        networks.append(network)
+    return tuple(networks)
+
+
 @dataclass
 class Settings:
     root_dir: Path = field(default_factory=_default_root_dir)
@@ -62,8 +105,19 @@ class Settings:
     video_process_timeout_seconds: float = VIDEO_PROCESS_TIMEOUT_SECONDS
     transcribe_timeout_seconds: float = TRANSCRIBE_TIMEOUT_SECONDS
     library_dir: Path | None = None
+    lan_enabled: bool | None = None
+    lan_hosts: tuple[str, ...] | None = None
+    lan_clients: tuple[IPv4Network | IPv6Network, ...] | None = None
+    upload_chunk_bytes: int = UPLOAD_CHUNK_BYTES
+    upload_ttl_seconds: float = UPLOAD_TTL_SECONDS
 
     def __post_init__(self) -> None:
+        if self.lan_enabled is None:
+            self.lan_enabled = os.environ.get("TOOLS_LAN") == "1"
+        if self.lan_hosts is None:
+            self.lan_hosts = parse_lan_hosts(_config_value("TOOLS_LAN_HOSTS"))
+        if self.lan_clients is None:
+            self.lan_clients = parse_lan_clients(_config_value("TOOLS_LAN_CLIENTS"))
         if not isinstance(self.root_dir, (str, os.PathLike)):
             raise TypeError("root_dir debe ser una ruta")
         self.root_dir = Path(self.root_dir).resolve()
@@ -88,6 +142,7 @@ class Settings:
             "multipart_margin_bytes": (0, MULTIPART_MARGIN_BYTES),
             "max_pixels": (1, MAX_PIXELS),
             "max_dimension": (1, MAX_DIMENSION),
+            "upload_chunk_bytes": (1, UPLOAD_CHUNK_BYTES),
         }
         for name, (minimum, maximum) in integer_limits.items():
             value = getattr(self, name)
@@ -102,6 +157,7 @@ class Settings:
             "process_timeout_seconds",
             "video_process_timeout_seconds",
             "transcribe_timeout_seconds",
+            "upload_ttl_seconds",
         ):
             value: Any = getattr(self, name)
             if isinstance(value, bool) or not isinstance(value, (int, float)):
