@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 from contextlib import asynccontextmanager, suppress
+from functools import partial
 import json
 import logging
 import re
@@ -38,6 +39,9 @@ from .core.jobs import (
     ProcessingError,
     UnknownJobError,
 )
+from .library.ask import AskService
+from .library.indexer import Indexer
+from .library.ollama import OllamaClient
 from .library.store import Library, LibraryError
 from .library.router import router as library_router
 from .tools.mp4_to_mp3.service import extract_audio
@@ -328,6 +332,11 @@ class UploadGuardMiddleware:
         await self.app(scope, receive, send_with_cache_policy)
 
 
+def _is_transcribing(manager: JobManager) -> bool:
+    view = manager.active_view()
+    return view is not None and view["tool"] == "transcribe"
+
+
 def create_app(settings: Settings | None = None) -> FastAPI:
     limits = settings or Settings()
     frontend_dir = Path(__file__).resolve().parents[1] / "frontend"
@@ -365,6 +374,22 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 except (LibraryError, sqlite3.Error, OSError):
                     logger.exception("No se pudo abrir la biblioteca.")
                     app.state.library = None
+                if app.state.library is not None and limits.ollama_enabled:
+                    ollama = OllamaClient(limits.ollama_url)
+                    is_transcribing = partial(_is_transcribing, manager)
+                    app.state.indexer = Indexer(
+                        app.state.library, ollama, limits.embed_model, is_transcribing
+                    )
+                    app.state.ask = AskService(
+                        app.state.library,
+                        ollama,
+                        ask_model=limits.ask_model,
+                        embed_model=limits.embed_model,
+                        is_busy=is_transcribing,
+                        skipped=app.state.indexer.failed_ids,
+                        progress=app.state.indexer.progress,
+                    )
+                    app.state.indexer.start()
                 yield
             finally:
                 if upload_cleanup is not None:
@@ -373,6 +398,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                         await upload_cleanup
                 try:
                     try:
+                        if app.state.indexer is not None:
+                            app.state.indexer.close()
                         if app.state.waveforms is not None:
                             app.state.waveforms.close()
                         if app.state.file_picker is not None:
@@ -386,6 +413,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                     app.state.file_picker = None
                     app.state.waveforms = None
                     app.state.library = None
+                    app.state.ask = None
+                    app.state.indexer = None
                     tempfile.tempdir = previous_tempdir
 
     app = FastAPI(lifespan=lifespan)
@@ -393,6 +422,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.manager = None
     app.state.uploads = None
     app.state.library = None
+    app.state.ask = None
+    app.state.indexer = None
     app.state.file_picker = None
     app.state.waveforms = None
     app.state.local_selections = LocalSelections()

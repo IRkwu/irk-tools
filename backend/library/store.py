@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Iterable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from datetime import datetime, timezone
 import errno
@@ -13,14 +13,20 @@ import sqlite3
 import threading
 import unicodedata
 import uuid
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from .chunks import Chunk
 
 logger = logging.getLogger(__name__)
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 CATALOG_TONES = ("moss", "clay", "plum", "slate", "ochre")
 MAX_TITLE_LENGTH = 120
 SPACE_MARGIN_BYTES = 100 * 1024**2
 FALLBACK_TITLE = "Transcripción"
+NEW_CONVERSATION_TITLE = "Conversación nueva"
+AUTO_TITLE_LENGTH = 60
 
 OPEN_ERROR_MESSAGE = "No se pudo abrir la biblioteca."
 OPERATION_ERROR_MESSAGE = "No se pudo completar la operación en la biblioteca."
@@ -73,6 +79,51 @@ PRAGMA user_version = 1;
 COMMIT;
 """
 
+MIGRATION_2 = """
+BEGIN;
+CREATE TABLE chunks (
+    id INTEGER PRIMARY KEY,
+    transcript_id TEXT NOT NULL REFERENCES transcripts(id) ON DELETE CASCADE,
+    position INTEGER NOT NULL,
+    start_s REAL NOT NULL,
+    end_s REAL NOT NULL,
+    text TEXT NOT NULL,
+    model TEXT NOT NULL,
+    embedding BLOB NOT NULL,
+    UNIQUE (transcript_id, position)
+);
+CREATE INDEX chunks_model ON chunks(model, transcript_id);
+CREATE VIRTUAL TABLE chunks_fts USING fts5(text, tokenize = 'unicode61 remove_diacritics 2');
+CREATE TRIGGER chunks_delete AFTER DELETE ON chunks BEGIN
+    DELETE FROM chunks_fts WHERE rowid = old.id;
+END;
+CREATE TABLE conversations (
+    id TEXT PRIMARY KEY,
+    catalog_id TEXT NOT NULL REFERENCES catalogs(id) ON DELETE CASCADE,
+    title TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+CREATE INDEX conversations_catalog ON conversations(catalog_id, updated_at);
+CREATE TABLE messages (
+    conversation_id TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
+    position INTEGER NOT NULL,
+    role TEXT NOT NULL CHECK (role IN ('user', 'assistant')),
+    text TEXT NOT NULL,
+    sources_json TEXT NOT NULL DEFAULT '[]',
+    stopped INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL,
+    PRIMARY KEY (conversation_id, position)
+) WITHOUT ROWID;
+PRAGMA user_version = 2;
+COMMIT;
+"""
+
+INDEXED_CONDITION = (
+    "EXISTS (SELECT 1 FROM chunks WHERE chunks.transcript_id = transcripts.id AND chunks.model = ?) "
+    "AND NOT EXISTS (SELECT 1 FROM chunks WHERE chunks.transcript_id = transcripts.id AND chunks.model <> ?)"
+)
+
 TRANSCRIPT_COLUMNS = (
     "id, catalog_id, title, source_name, language, model, device, "
     "duration_seconds, word_count, audio_bytes, created_at"
@@ -102,6 +153,23 @@ def _title_from(source_name: str) -> str:
     return Path(source_name).stem[:MAX_TITLE_LENGTH].strip() or FALLBACK_TITLE
 
 
+def _conversation_title(question: str) -> str:
+    title = " ".join(question.split())
+    if len(title) <= AUTO_TITLE_LENGTH:
+        return title
+    return title[: AUTO_TITLE_LENGTH - 1].rstrip() + "…"
+
+
+def _message(row: sqlite3.Row) -> dict[str, object]:
+    return {
+        "role": row["role"],
+        "text": row["text"],
+        "sources": json.loads(row["sources_json"]),
+        "stopped": bool(row["stopped"]),
+        "created_at": row["created_at"],
+    }
+
+
 class Library:
     def __init__(self, directory: str | Path) -> None:
         self.directory = Path(directory).resolve()
@@ -128,6 +196,9 @@ class Library:
             version = connection.execute("PRAGMA user_version").fetchone()[0]
             if version == 0:
                 connection.executescript(SCHEMA)
+                version = 1
+            if version == 1:
+                connection.executescript(MIGRATION_2)
             elif version != SCHEMA_VERSION:
                 raise LibraryError(503, OPEN_ERROR_MESSAGE)
 
@@ -458,3 +529,230 @@ class Library:
         if not path.is_file():
             raise LibraryError(404, MISSING_AUDIO_MESSAGE)
         return path
+
+    def catalog(self, catalog_id: str) -> dict[str, object]:
+        with self._connection() as connection:
+            return self._catalog_row(connection, catalog_id)
+
+    def pending_transcripts(self, model: str) -> list[str]:
+        with self._connection() as connection:
+            rows = connection.execute(
+                f"SELECT id FROM transcripts WHERE word_count > 0 AND NOT ({INDEXED_CONDITION}) "
+                "ORDER BY created_at, rowid",
+                (model, model),
+            ).fetchall()
+        return [row["id"] for row in rows]
+
+    def replace_chunks(
+        self, transcript_id: str, model: str, chunks: Sequence[Chunk], vectors: Sequence[bytes]
+    ) -> None:
+        with self._write_lock, self._connection() as connection:
+            self._transcript_row(connection, transcript_id)
+            connection.execute("DELETE FROM chunks WHERE transcript_id = ?", (transcript_id,))
+            for chunk, vector in zip(chunks, vectors, strict=True):
+                cursor = connection.execute(
+                    "INSERT INTO chunks (transcript_id, position, start_s, end_s, text, model, embedding) "
+                    "VALUES (?, ?, ?, ?, ?, ?, ?)",
+                    (transcript_id, chunk.position, chunk.start, chunk.end, chunk.text, model, vector),
+                )
+                connection.execute(
+                    "INSERT INTO chunks_fts (rowid, text) VALUES (?, ?)",
+                    (cursor.lastrowid, normalize_text(chunk.text)),
+                )
+
+    def index_counts(self, model: str, catalog_id: str) -> dict[str, int]:
+        with self._connection() as connection:
+            self._require_catalog(connection, catalog_id)
+            row = connection.execute(
+                f"SELECT COUNT(*) AS total, COALESCE(SUM({INDEXED_CONDITION}), 0) AS ready "
+                "FROM transcripts WHERE catalog_id = ? AND word_count > 0",
+                (model, model, catalog_id),
+            ).fetchone()
+        return {"ready": row["ready"], "pending": row["total"] - row["ready"]}
+
+    def count_pending_among(self, model: str, catalog_id: str, ids: Iterable[str]) -> int:
+        selected = list(ids)
+        if not selected:
+            return 0
+        marks = ", ".join("?" for _item in selected)
+        with self._connection() as connection:
+            row = connection.execute(
+                f"SELECT COUNT(*) AS total FROM transcripts WHERE catalog_id = ? AND word_count > 0 "
+                f"AND id IN ({marks}) AND NOT ({INDEXED_CONDITION})",
+                (catalog_id, *selected, model, model),
+            ).fetchone()
+        return row["total"]
+
+    def chunk_vectors(self, catalog_id: str, model: str) -> list[tuple[int, bytes]]:
+        with self._connection() as connection:
+            rows = connection.execute(
+                "SELECT chunks.id, chunks.embedding FROM chunks "
+                "JOIN transcripts ON transcripts.id = chunks.transcript_id "
+                "WHERE transcripts.catalog_id = ? AND chunks.model = ?",
+                (catalog_id, model),
+            ).fetchall()
+        return [(row["id"], row["embedding"]) for row in rows]
+
+    def fts_chunk_ids(self, catalog_id: str, model: str, match: str, limit: int) -> list[int]:
+        with self._connection() as connection:
+            rows = connection.execute(
+                "SELECT chunks.id FROM chunks_fts "
+                "JOIN chunks ON chunks.id = chunks_fts.rowid "
+                "JOIN transcripts ON transcripts.id = chunks.transcript_id "
+                "WHERE chunks_fts MATCH ? AND transcripts.catalog_id = ? AND chunks.model = ? "
+                "ORDER BY bm25(chunks_fts) LIMIT ?",
+                (match, catalog_id, model, limit),
+            ).fetchall()
+        return [row["id"] for row in rows]
+
+    def chunks_by_ids(self, ids: Sequence[int]) -> dict[int, dict[str, object]]:
+        if not ids:
+            return {}
+        marks = ",".join("?" * len(ids))
+        with self._connection() as connection:
+            rows = connection.execute(
+                "SELECT chunks.id, chunks.transcript_id, transcripts.title, chunks.position, "
+                "chunks.start_s, chunks.end_s, chunks.text FROM chunks "
+                "JOIN transcripts ON transcripts.id = chunks.transcript_id "
+                f"WHERE chunks.id IN ({marks})",
+                tuple(ids),
+            ).fetchall()
+        return {row["id"]: dict(row) for row in rows}
+
+    def segments_in(self, transcript_id: str, start_s: float, end_s: float) -> list[tuple[float, str]]:
+        with self._connection() as connection:
+            rows = connection.execute(
+                "SELECT start_s, text FROM segments WHERE transcript_id = ? AND start_s >= ? AND end_s <= ? "
+                "ORDER BY position",
+                (transcript_id, start_s, end_s),
+            ).fetchall()
+        return [(row["start_s"], row["text"]) for row in rows]
+
+    @staticmethod
+    def _conversation_summary(connection: sqlite3.Connection, conversation_id: str) -> dict[str, object]:
+        row = connection.execute(
+            """
+            SELECT conversations.id, conversations.title, conversations.updated_at,
+                   COUNT(messages.position) AS questions
+            FROM conversations
+            LEFT JOIN messages
+              ON messages.conversation_id = conversations.id AND messages.role = 'user'
+            WHERE conversations.id = ?
+            GROUP BY conversations.id
+            """,
+            (conversation_id,),
+        ).fetchone()
+        if row is None:
+            raise LibraryError(404, NOT_FOUND_MESSAGE)
+        return dict(row)
+
+    def list_conversations(self, catalog_id: str) -> list[dict[str, object]]:
+        with self._connection() as connection:
+            self._require_catalog(connection, catalog_id)
+            rows = connection.execute(
+                """
+                SELECT conversations.id, conversations.title, conversations.updated_at,
+                       COUNT(messages.position) AS questions
+                FROM conversations
+                LEFT JOIN messages
+                  ON messages.conversation_id = conversations.id AND messages.role = 'user'
+                WHERE conversations.catalog_id = ?
+                GROUP BY conversations.id
+                ORDER BY conversations.updated_at DESC, conversations.rowid DESC
+                """,
+                (catalog_id,),
+            ).fetchall()
+        return [dict(row) for row in rows]
+
+    def create_conversation(self, catalog_id: str) -> dict[str, object]:
+        conversation_id = str(uuid.uuid4())
+        now = _now()
+        with self._write_lock, self._connection() as connection:
+            self._require_catalog(connection, catalog_id)
+            connection.execute(
+                "INSERT INTO conversations (id, catalog_id, title, created_at, updated_at) "
+                "VALUES (?, ?, ?, ?, ?)",
+                (conversation_id, catalog_id, NEW_CONVERSATION_TITLE, now, now),
+            )
+            return self._conversation_summary(connection, conversation_id)
+
+    def get_conversation(self, conversation_id: str) -> dict[str, object]:
+        with self._connection() as connection:
+            row = connection.execute(
+                "SELECT id, catalog_id, title, updated_at FROM conversations WHERE id = ?",
+                (conversation_id,),
+            ).fetchone()
+            if row is None:
+                raise LibraryError(404, NOT_FOUND_MESSAGE)
+            messages = connection.execute(
+                "SELECT role, text, sources_json, stopped, created_at FROM messages "
+                "WHERE conversation_id = ? ORDER BY position",
+                (conversation_id,),
+            ).fetchall()
+        return {**dict(row), "messages": [_message(message) for message in messages]}
+
+    def rename_conversation(self, conversation_id: str, title: str) -> dict[str, object]:
+        with self._write_lock, self._connection() as connection:
+            updated = connection.execute(
+                "UPDATE conversations SET title = ? WHERE id = ?", (title, conversation_id)
+            )
+            if updated.rowcount == 0:
+                raise LibraryError(404, NOT_FOUND_MESSAGE)
+            return self._conversation_summary(connection, conversation_id)
+
+    def delete_conversation(self, conversation_id: str) -> None:
+        with self._write_lock, self._connection() as connection:
+            deleted = connection.execute("DELETE FROM conversations WHERE id = ?", (conversation_id,))
+            if deleted.rowcount == 0:
+                raise LibraryError(404, NOT_FOUND_MESSAGE)
+
+    def append_exchange(
+        self,
+        conversation_id: str,
+        question: str,
+        answer: str,
+        sources: Sequence[Mapping[str, object]],
+        stopped: bool,
+    ) -> dict[str, object]:
+        now = _now()
+        saved_sources = [dict(source) for source in sources]
+        with self._write_lock, self._connection() as connection:
+            row = connection.execute(
+                "SELECT title FROM conversations WHERE id = ?", (conversation_id,)
+            ).fetchone()
+            if row is None:
+                raise LibraryError(404, NOT_FOUND_MESSAGE)
+            position = connection.execute(
+                "SELECT COALESCE(MAX(position) + 1, 0) FROM messages WHERE conversation_id = ?",
+                (conversation_id,),
+            ).fetchone()[0]
+            connection.executemany(
+                "INSERT INTO messages (conversation_id, position, role, text, sources_json, stopped, created_at) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?)",
+                [
+                    (conversation_id, position, "user", question, "[]", 0, now),
+                    (
+                        conversation_id,
+                        position + 1,
+                        "assistant",
+                        answer,
+                        json.dumps(saved_sources, ensure_ascii=False),
+                        int(stopped),
+                        now,
+                    ),
+                ],
+            )
+            title = row["title"]
+            if position == 0 and title == NEW_CONVERSATION_TITLE:
+                title = _conversation_title(question)
+            connection.execute(
+                "UPDATE conversations SET title = ?, updated_at = ? WHERE id = ?",
+                (title, now, conversation_id),
+            )
+        return {
+            "role": "assistant",
+            "text": answer,
+            "sources": saved_sources,
+            "stopped": stopped,
+            "created_at": now,
+        }

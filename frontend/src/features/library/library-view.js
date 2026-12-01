@@ -1,14 +1,18 @@
+import { createAskPanel } from './ask-panel.js';
 import { catalogIconLabel } from './catalog-icons.js';
 import { createIconPicker } from './icon-picker.js';
 import * as api from './library-api.js';
 import { el, icon } from '../../shared/dom.js';
 import {
+  CATALOGS_LIMITS,
   DOCS_KEY_STEP,
+  DOCS_LIMITS,
   DOCS_MAX_WIDTH,
   DOCS_RAIL_WIDTH,
   NO_CATALOG,
   docMeta,
   keyboardDocsWidth,
+  moveTargets,
   parseLayout,
   plural,
   resizeOutcome
@@ -18,8 +22,6 @@ import { clock } from '../../shared/time.js';
 
 const LAYOUT_KEY = 'tools-library-layout';
 const NONE_CATALOG = { id: NO_CATALOG, name: 'Sin catálogo', icon: 'inbox', tone: 'neutral' };
-const SUGGESTIONS = ['Resume este catálogo', '¿Qué temas se repiten?', '¿Qué decisiones aparecen?'];
-const NO_AI_NOTE = 'Tu pregunta quedó escrita, pero todavía no hay IA conectada. Cuando agreguemos Ollama, la respuesta aparecerá aquí.';
 const SEARCH_DELAY_MS = 180;
 const SNAP_ANIMATION_MS = 240;
 
@@ -47,8 +49,7 @@ export function createLibraryView({ root, audio, dialog, menu, iconPopover }) {
     catalogForm: null,
     renaming: false,
     renameError: '',
-    chats: new Map(),
-    draft: '',
+    askEnabled: false,
     layout: readLayout()
   };
   let docsToken = 0;
@@ -56,25 +57,33 @@ export function createLibraryView({ root, audio, dialog, menu, iconPopover }) {
   let searchTimer = 0;
   let drag = null;
   let menuTarget = null;
+  let menuAnchor = null;
   let readerElements = null;
+  let pendingSeek = null;
 
   const message = el('p', { class: 'library-message', role: 'alert', hidden: true });
   const catalogsColumn = el('div', { class: 'explorer-column is-catalogs' });
   const docsColumn = el('div', { class: 'explorer-column is-docs' });
-  const resizer = el('div', {
-    class: 'docs-resizer',
-    id: 'library-docs-resizer',
+  const makeResizer = (id, label, max) => el('div', {
+    class: `docs-resizer${id === 'catalogs' ? ' catalogs-resizer' : ''}`,
+    id: `library-${id}-resizer`,
     role: 'separator',
     tabindex: 0,
     'aria-orientation': 'vertical',
-    'aria-label': 'Ancho de transcripciones',
+    'aria-label': label,
     'aria-valuemin': DOCS_RAIL_WIDTH,
-    'aria-valuemax': DOCS_MAX_WIDTH,
+    'aria-valuemax': max,
     'aria-valuenow': DOCS_RAIL_WIDTH,
     title: 'Arrastra para cambiar el ancho'
   });
+  const catalogsResizer = makeResizer('catalogs', 'Ancho de catálogos', CATALOGS_LIMITS.max);
+  const resizer = makeResizer('docs', 'Ancho de transcripciones', DOCS_MAX_WIDTH);
   const detailColumn = el('div', { class: 'explorer-column is-detail' });
-  const explorer = el('div', { class: 'explorer' }, catalogsColumn, docsColumn, resizer, detailColumn);
+  const explorer = el('div', { class: 'explorer' }, catalogsColumn, docsColumn, catalogsResizer, resizer, detailColumn);
+  const columns = {
+    catalogs: { element: catalogsColumn, resizer: catalogsResizer, open: 'catalogsOpen', width: 'catalogsWidth', limits: CATALOGS_LIMITS },
+    docs: { element: docsColumn, resizer, open: 'docsOpen', width: 'docsWidth', limits: DOCS_LIMITS }
+  };
   const emptyPanel = el('div', { class: 'panel-inner library-empty', hidden: true });
   root.replaceChildren(message, explorer, emptyPanel);
 
@@ -82,7 +91,13 @@ export function createLibraryView({ root, audio, dialog, menu, iconPopover }) {
   const currentCatalog = () => catalogById(state.catalogId);
   const libraryIsEmpty = () => !state.catalogs.length && !state.uncategorized.count;
   const catalogCount = id => (id === NO_CATALOG ? state.uncategorized.count : catalogById(id)?.count ?? 0);
-  const docsColumnWidth = () => docsColumn.getBoundingClientRect().width;
+  const columnWidth = name => columns[name].element.getBoundingClientRect().width;
+
+  const askPanel = createAskPanel({
+    openMenu: (button, items, onPick) => openMenu(button, { type: 'callback', onPick }, items),
+    confirmDelete: (title, text) => confirmDelete(title, text),
+    openSource
+  });
 
   function showMessage(text) {
     message.textContent = text;
@@ -124,10 +139,12 @@ export function createLibraryView({ root, audio, dialog, menu, iconPopover }) {
     explorer.dataset.pane = state.pane;
     if (state.layout.docsWidth) explorer.style.setProperty('--docs-width', `${state.layout.docsWidth}px`);
     else explorer.style.removeProperty('--docs-width');
+    if (state.layout.catalogsWidth) explorer.style.setProperty('--catalogs-width', `${state.layout.catalogsWidth}px`);
+    else explorer.style.removeProperty('--catalogs-width');
   }
 
   function syncResizer() {
-    resizer.setAttribute('aria-valuenow', String(Math.round(docsColumnWidth())));
+    for (const name of Object.keys(columns)) columns[name].resizer.setAttribute('aria-valuenow', String(Math.round(columnWidth(name))));
   }
 
   const catalogIcon = catalog => el('span', { class: `cat-icon tone-${catalog.tone}` }, icon(catalog.icon));
@@ -280,13 +297,6 @@ export function createLibraryView({ root, audio, dialog, menu, iconPopover }) {
     'data-value': value
   }, icon(iconName), label);
 
-  function assignSelect(doc) {
-    const options = [el('option', { value: '' }, 'Sin catálogo'), ...state.catalogs.map(catalog => el('option', { value: catalog.id }, catalog.name))];
-    const select = el('select', { id: 'library-assign', 'data-assign': doc.id, 'aria-label': `Catálogo de ${doc.title}` }, options);
-    select.value = doc.catalog_id ?? '';
-    return select;
-  }
-
   function readerHead(doc) {
     const meta = el('p', { class: 'doc-meta' }, `${docMeta(doc)} · Modelo ${doc.model}`);
     if (state.renaming) {
@@ -317,47 +327,45 @@ export function createLibraryView({ root, audio, dialog, menu, iconPopover }) {
     readerElements = { playButton, playIcon: playButton.querySelector('path'), timeLabel, range, note, box };
     return el('article', { class: 'reader' },
       readerHead(doc),
-      el('div', { class: 'reader-tools' },
-        el('div', { class: 'field-group' }, el('label', { for: 'library-assign' }, 'Catálogo'), assignSelect(doc)),
-        el('a', { class: 'secondary-button', href: api.transcriptDownloadUrl(doc.id, 'txt'), download: true }, 'Descargar TXT'),
-        el('a', { class: 'secondary-button', href: api.transcriptDownloadUrl(doc.id, 'srt'), download: true }, 'Descargar SRT')),
-      el('div', { class: 'transcribe-player reader-player' }, playButton, timeLabel, range, el('span', {}, clock(doc.duration_seconds))),
+      el('div', { class: 'transcribe-player reader-player' },
+        playButton, timeLabel, range, el('span', {}, clock(doc.duration_seconds)),
+        el('div', { class: 'reader-downloads' },
+          el('a', { class: 'secondary-button', href: api.transcriptDownloadUrl(doc.id, 'txt'), download: true }, 'Descargar TXT'),
+          el('a', { class: 'secondary-button', href: api.transcriptDownloadUrl(doc.id, 'srt'), download: true }, 'Descargar SRT'))),
       note,
       box);
   }
 
   function chatPanel(catalog) {
     if (!catalog || catalog.id === NO_CATALOG) {
+      askPanel.hide();
       return el('div', { class: 'ask' }, el('div', { class: 'empty-note' }, el('strong', {}, 'Primero asígnales un catálogo'), 'Las preguntas funcionan sobre un catálogo, así las respuestas no mezclan temas.'));
     }
-    const messages = state.chats.get(catalog.id) ?? [];
-    const log = messages.length
-      ? messages.map(item => el('div', { class: `msg ${item.role === 'user' ? 'is-user' : 'is-note'}` }, el('p', {}, item.text)))
-      : el('div', { class: 'ask-empty' },
-        el('span', { class: `cat-icon is-large tone-${catalog.tone}` }, icon(catalog.icon)),
-        el('h3', {}, `Pregúntale a ${catalog.name}`),
-        el('p', {}, 'Las respuestas saldrán solo de las transcripciones de este catálogo, con enlaces al momento exacto del audio.'),
-        el('div', { class: 'suggestions' }, SUGGESTIONS.map(text => el('button', { type: 'button', 'data-action': 'suggest', 'data-text': text }, text))));
-    const input = el('textarea', { id: 'library-ask', name: 'question', rows: 1, placeholder: `Pregunta sobre ${catalog.name}…`, 'aria-label': `Pregunta sobre ${catalog.name}` }, state.draft);
-    return el('div', { class: 'ask' },
-      el('div', { class: 'ask-status' }, el('span', { class: 'status-dot', 'aria-hidden': 'true' }), 'Ollama todavía no está conectado. Esta es la base de la interfaz.'),
-      el('div', { class: 'ask-log', id: 'library-ask-log', 'aria-live': 'polite' }, log),
-      el('form', { class: 'ask-composer', 'data-form': 'ask' }, input, el('button', { class: 'primary-button', type: 'submit' }, 'Preguntar')),
-      el('p', { class: 'ask-scope' }, `Buscará en ${plural(catalogCount(catalog.id), 'transcripción', 'transcripciones')}.`));
+    askPanel.show(catalog, catalogCount(catalog.id));
+    return askPanel.element;
   }
 
   function renderDetail() {
     player.unmount();
     readerElements = null;
     const catalog = currentCatalog() ?? NONE_CATALOG;
-    const body = state.tab === 'ask' ? chatPanel(catalog) : readerPanel();
-    detailColumn.replaceChildren(
+    const asking = state.askEnabled && state.tab === 'ask';
+    if (!asking) askPanel.hide();
+    const body = asking ? chatPanel(catalog) : readerPanel();
+    detailColumn.replaceChildren(...[
       el('button', { class: 'back-button pane-back', type: 'button', 'data-action': 'pane', 'data-value': 'docs' }, icon('back'), catalog.name),
-      el('div', { class: 'tab-row', role: 'tablist', 'aria-label': 'Contenido del catálogo' }, tabButton('text', 'text', 'Texto'), tabButton('ask', 'chat', 'Preguntar')),
-      body);
-    if (readerElements && state.doc) player.mount(state.doc, readerElements);
-    const log = document.getElementById('library-ask-log');
-    if (log?.querySelector('.msg')) log.scrollTop = log.scrollHeight;
+      state.askEnabled
+        ? el('div', { class: 'tab-row', role: 'tablist', 'aria-label': 'Contenido del catálogo' }, tabButton('text', 'text', 'Texto'), tabButton('ask', 'chat', 'Preguntar'))
+        : null,
+      body
+    ].filter(Boolean));
+    if (readerElements && state.doc) {
+      player.mount(state.doc, readerElements);
+      if (pendingSeek !== null && state.doc.id === state.docId) {
+        player.seek(pendingSeek);
+        pendingSeek = null;
+      }
+    }
   }
 
   function renderEmpty() {
@@ -411,6 +419,7 @@ export function createLibraryView({ root, audio, dialog, menu, iconPopover }) {
     if (state.catalogId === null) {
       state.docs = [];
       state.docId = null;
+      pendingSeek = null;
       keepFocus(renderDocs);
       await loadDoc();
       return;
@@ -418,7 +427,10 @@ export function createLibraryView({ root, audio, dialog, menu, iconPopover }) {
     const data = await api.listTranscripts(state.catalogId, state.query);
     if (token !== docsToken) return;
     state.docs = data.transcripts;
-    if (!state.query.trim() && !state.docs.some(doc => doc.id === state.docId)) state.docId = state.docs[0]?.id ?? null;
+    if (!state.query.trim() && !state.docs.some(doc => doc.id === state.docId)) {
+      state.docId = state.docs[0]?.id ?? null;
+      pendingSeek = null;
+    }
     keepFocus(renderDocs);
     await loadDoc();
   }
@@ -427,6 +439,8 @@ export function createLibraryView({ root, audio, dialog, menu, iconPopover }) {
     const data = await api.fetchLibrary();
     state.catalogs = data.catalogs;
     state.uncategorized = data.uncategorized;
+    state.askEnabled = data.ask_enabled === true;
+    if (!state.askEnabled) state.tab = 'text';
     if (!currentCatalog() || state.catalogId === null) {
       state.catalogId = state.catalogs[0]?.id ?? (state.uncategorized.count ? NO_CATALOG : null);
     }
@@ -437,12 +451,12 @@ export function createLibraryView({ root, audio, dialog, menu, iconPopover }) {
   function selectCatalog(id) {
     state.catalogId = id;
     state.docId = null;
+    pendingSeek = null;
     state.doc = null;
     state.query = '';
     state.pane = 'docs';
     state.catalogForm = null;
     state.renaming = false;
-    state.draft = '';
     applyLayout();
     keepFocus(renderCatalogs);
   }
@@ -455,11 +469,12 @@ export function createLibraryView({ root, audio, dialog, menu, iconPopover }) {
     document.getElementById(`library-toggle-${column}-${state.layout[key] ? 'close' : 'open'}`)?.focus({ preventScroll: true });
   }
 
-  function resizeDocs(width) {
-    const outcome = resizeOutcome(width);
-    if (outcome.open) state.layout.docsWidth = outcome.width;
-    if (outcome.open !== state.layout.docsOpen) {
-      state.layout.docsOpen = outcome.open;
+  function resizeColumn(name, width) {
+    const column = columns[name];
+    const outcome = resizeOutcome(width, column.limits);
+    if (outcome.open) state.layout[column.width] = outcome.width;
+    if (outcome.open !== state.layout[column.open]) {
+      state.layout[column.open] = outcome.open;
       if (drag) {
         drag.snapUntil = performance.now() + SNAP_ANIMATION_MS;
         explorer.classList.remove('is-resizing');
@@ -472,8 +487,9 @@ export function createLibraryView({ root, audio, dialog, menu, iconPopover }) {
   function endDrag() {
     if (!drag) return;
     explorer.classList.remove('is-resizing');
-    if (!state.layout.docsOpen) state.layout.docsWidth = drag.restoreWidth;
-    else if (performance.now() >= drag.snapUntil) state.layout.docsWidth = Math.round(docsColumnWidth());
+    const column = columns[drag.column];
+    if (!state.layout[column.open]) state.layout[column.width] = drag.restoreWidth;
+    else if (performance.now() >= drag.snapUntil) state.layout[column.width] = Math.round(columnWidth(drag.column));
     drag = null;
     applyLayout();
     saveLayout();
@@ -482,10 +498,13 @@ export function createLibraryView({ root, audio, dialog, menu, iconPopover }) {
   function openMenu(button, target, items) {
     if (menu.matches(':popover-open')) menu.hidePopover();
     menuTarget = target;
+    menuAnchor = button;
     menu.replaceChildren(...items.map(item => el('button', {
       class: `library-menu-item${item.danger ? ' is-danger' : ''}`,
       type: 'button',
-      role: 'menuitem',
+      ...(typeof item.checked === 'boolean'
+        ? { role: 'menuitemradio', 'aria-checked': String(item.checked) }
+        : { role: 'menuitem' }),
       'data-menu-action': item.action
     }, item.label)));
     menu.showPopover();
@@ -523,12 +542,50 @@ export function createLibraryView({ root, audio, dialog, menu, iconPopover }) {
     if (state.catalogId === id) {
       state.catalogId = null;
       state.docId = null;
+      pendingSeek = null;
       state.doc = null;
     } else if (state.doc?.catalog_id === id) {
       state.doc.catalog_id = null;
     }
     await reload();
     renderDetail();
+  }
+
+  async function openDoc(id) {
+    pendingSeek = null;
+    state.docId = id;
+    state.tab = 'text';
+    state.pane = 'detail';
+    applyLayout();
+    keepFocus(renderDocs);
+    if (state.doc?.id === state.docId) {
+      docToken += 1;
+      renderDetail();
+    } else await loadDoc();
+  }
+
+  async function moveDoc(id, catalogId) {
+    const from = state.catalogId === NO_CATALOG ? null : state.catalogId;
+    if (from === catalogId) return;
+    await api.updateTranscript(id, { catalog_id: catalogId });
+    if (state.doc?.id === id) state.doc.catalog_id = catalogId;
+    state.catalogId = catalogId ?? NO_CATALOG;
+    state.docId = id;
+    state.query = '';
+    pendingSeek = null;
+    await reload();
+    if (state.doc?.id === id) renderDetail();
+  }
+
+  const docMenuItems = [
+    { action: 'move', label: 'Mover a catálogo…' },
+    { action: 'rename', label: 'Renombrar' },
+    { action: 'delete', label: 'Eliminar', danger: true }
+  ];
+
+  function openDocMenu(row) {
+    if (menu.matches(':popover-open') && menuTarget?.type === 'doc' && menuTarget.id === row.dataset.id) return;
+    openMenu(row, { type: 'doc', id: row.dataset.id }, docMenuItems);
   }
 
   async function removeDoc() {
@@ -544,6 +601,7 @@ export function createLibraryView({ root, audio, dialog, menu, iconPopover }) {
       throw error;
     }
     state.docId = null;
+    pendingSeek = null;
     state.doc = null;
     await reload();
   }
@@ -608,15 +666,26 @@ export function createLibraryView({ root, audio, dialog, menu, iconPopover }) {
     await loadDocs();
   }
 
-  function ask(text) {
-    const question = text.trim();
-    if (!question || state.catalogId === NO_CATALOG || state.catalogId === null) return;
-    const log = state.chats.get(state.catalogId) ?? [];
-    log.push({ role: 'user', text: question }, { role: 'note', text: NO_AI_NOTE });
-    state.chats.set(state.catalogId, log);
-    state.draft = '';
-    renderDetail();
-    document.getElementById('library-ask')?.focus();
+  function openSource(transcriptId, start) {
+    run(async () => {
+      state.docId = transcriptId;
+      state.tab = 'text';
+      state.pane = 'detail';
+      pendingSeek = start;
+      applyLayout();
+      keepFocus(renderDocs);
+      if (state.doc?.id === transcriptId) {
+        docToken += 1;
+        renderDetail();
+      } else {
+        try {
+          await loadDoc();
+        } catch (error) {
+          pendingSeek = null;
+          throw error;
+        }
+      }
+    });
   }
 
   const actions = {
@@ -647,17 +716,7 @@ export function createLibraryView({ root, audio, dialog, menu, iconPopover }) {
       selectCatalog(button.dataset.id);
       await loadDocs();
     }),
-    'open-doc': button => run(async () => {
-      state.docId = button.dataset.id;
-      state.tab = 'text';
-      state.pane = 'detail';
-      applyLayout();
-      keepFocus(renderDocs);
-      if (state.doc?.id === state.docId) {
-        docToken += 1;
-        renderDetail();
-      } else await loadDoc();
-    }),
+    'open-doc': button => run(() => openDoc(button.dataset.id)),
     'open-search': () => {
       state.layout.docsOpen = true;
       saveLayout();
@@ -672,15 +731,11 @@ export function createLibraryView({ root, audio, dialog, menu, iconPopover }) {
       state.tab = button.dataset.value;
       keepFocus(renderDetail);
     },
-    suggest: button => ask(button.dataset.text),
     'catalog-menu': button => openMenu(button, { type: 'catalog', id: button.dataset.id }, [
       { action: 'edit', label: 'Editar' },
       { action: 'delete', label: 'Eliminar', danger: true }
     ]),
-    'doc-menu': button => openMenu(button, { type: 'doc', id: state.doc?.id }, [
-      { action: 'rename', label: 'Renombrar' },
-      { action: 'delete', label: 'Eliminar', danger: true }
-    ]),
+    'doc-menu': button => openMenu(button, { type: 'doc', id: state.doc?.id }, docMenuItems),
     'cancel-rename': () => {
       state.renaming = false;
       state.renameError = '';
@@ -699,6 +754,10 @@ export function createLibraryView({ root, audio, dialog, menu, iconPopover }) {
     const target = menuTarget;
     menuTarget = null;
     menu.hidePopover();
+    if (target.type === 'callback') {
+      target.onPick(item.dataset.menuAction);
+      return;
+    }
     if (target.type === 'catalog' && item.dataset.menuAction === 'edit') {
       const catalog = catalogById(target.id);
       state.catalogForm = { mode: 'edit', id: catalog.id, name: catalog.name, icon: catalog.icon, error: '' };
@@ -706,83 +765,163 @@ export function createLibraryView({ root, audio, dialog, menu, iconPopover }) {
       document.getElementById('library-catalog-name')?.focus();
     } else if (target.type === 'catalog') {
       run(() => removeCatalog(target.id));
+    } else if (target.type === 'move') {
+      const id = item.dataset.menuAction.slice(5);
+      run(() => moveDoc(target.id, id === NO_CATALOG ? null : id));
+    } else if (item.dataset.menuAction === 'move') {
+      const anchor = menuAnchor?.isConnected
+        ? menuAnchor
+        : document.getElementById('library-doc-more') ?? document.getElementById(`library-doc-${target.id}`) ?? root;
+      openMenu(anchor, { type: 'move', id: target.id }, moveTargets(state.catalogs, state.catalogId).map(entry => ({
+        action: `move:${entry.id}`,
+        label: entry.name,
+        checked: entry.current
+      })));
     } else if (item.dataset.menuAction === 'rename') {
-      state.renaming = true;
-      state.renameError = '';
-      renderDetail();
-      document.getElementById('library-rename')?.select();
+      run(async () => {
+        if (state.doc?.id !== target.id || state.pane !== 'detail' || state.tab !== 'text') await openDoc(target.id);
+        if (state.doc?.id !== target.id) return;
+        state.renaming = true;
+        state.renameError = '';
+        renderDetail();
+        const input = document.getElementById('library-rename');
+        input?.focus();
+        input?.select();
+      });
     } else {
-      run(removeDoc);
+      run(async () => {
+        if (state.doc?.id !== target.id || state.pane !== 'detail' || state.tab !== 'text') await openDoc(target.id);
+        if (state.doc?.id !== target.id) return;
+        await removeDoc();
+      });
     }
   });
+
+  const LONG_PRESS_MS = 500;
+  const PRESS_TOLERANCE = 10;
+  let press = null;
+
+  root.addEventListener('contextmenu', event => {
+    const row = event.target.closest('.doc-row');
+    if (!row) return;
+    event.preventDefault();
+    openDocMenu(row);
+  });
+  const DOC_DRAG_TYPE = 'application/x-irk-transcript';
+  const dropTarget = event => (event.dataTransfer?.types.includes(DOC_DRAG_TYPE)
+    ? event.target.closest?.('.catalog-link:not([aria-current="true"]), .rail-button[data-action="open-catalog"]:not(.is-selected)')
+    : null);
+  const clearDropTargets = () => root.querySelectorAll('.is-drop-target').forEach(node => node.classList.remove('is-drop-target'));
+  root.addEventListener('dragstart', event => {
+    const row = event.target.closest?.('.doc-row');
+    if (!row) return;
+    event.dataTransfer.setData(DOC_DRAG_TYPE, row.dataset.id);
+    event.dataTransfer.effectAllowed = 'move';
+    explorer.classList.add('is-dragging-doc');
+  });
+  root.addEventListener('dragend', () => {
+    explorer.classList.remove('is-dragging-doc');
+    clearDropTargets();
+  });
+  root.addEventListener('dragover', event => {
+    const target = dropTarget(event);
+    if (!target) return;
+    event.preventDefault();
+    event.dataTransfer.dropEffect = 'move';
+    if (target.classList.contains('is-drop-target')) return;
+    clearDropTargets();
+    target.classList.add('is-drop-target');
+  });
+  root.addEventListener('dragleave', event => {
+    const target = dropTarget(event);
+    if (target && !target.contains(event.relatedTarget)) target.classList.remove('is-drop-target');
+  });
+  root.addEventListener('drop', event => {
+    const target = dropTarget(event);
+    if (!target) return;
+    event.preventDefault();
+    clearDropTargets();
+    explorer.classList.remove('is-dragging-doc');
+    const id = event.dataTransfer.getData(DOC_DRAG_TYPE);
+    const catalogId = target.dataset.id === NO_CATALOG ? null : target.dataset.id;
+    run(() => moveDoc(id, catalogId));
+  });
+  root.addEventListener('pointerdown', event => {
+    const row = event.target.closest('.doc-row');
+    if (!row) return;
+    row.draggable = event.pointerType === 'mouse';
+    if (event.pointerType !== 'touch') return;
+    clearTimeout(press?.timer);
+    press = { x: event.clientX, y: event.clientY, fired: false };
+    press.timer = setTimeout(() => {
+      press.fired = true;
+      openDocMenu(row);
+    }, LONG_PRESS_MS);
+  });
+  root.addEventListener('pointermove', event => {
+    if (press && !press.fired && Math.hypot(event.clientX - press.x, event.clientY - press.y) > PRESS_TOLERANCE) {
+      clearTimeout(press.timer);
+      press = null;
+    }
+  });
+  for (const type of ['pointerup', 'pointercancel']) {
+    root.addEventListener(type, () => {
+      clearTimeout(press?.timer);
+      if (press?.fired) setTimeout(() => { press = null; }, 0);
+      else press = null;
+    });
+  }
+  root.addEventListener('click', event => {
+    if (!press?.fired) return;
+    press = null;
+    event.preventDefault();
+    event.stopPropagation();
+  }, true);
 
   root.addEventListener('submit', event => {
     event.preventDefault();
     const kind = event.target.dataset.form;
     if (kind === 'catalog') run(() => submitCatalog(event.target));
     if (kind === 'rename') run(() => submitRename(event.target));
-    if (kind === 'ask') ask(new FormData(event.target).get('question') ?? '');
   });
 
   root.addEventListener('input', event => {
     if (event.target.id === 'library-catalog-name' && state.catalogForm) state.catalogForm.name = event.target.value;
-    if (event.target.id === 'library-ask') state.draft = event.target.value;
     if (event.target.id !== 'library-search') return;
     state.query = event.target.value;
     clearTimeout(searchTimer);
     searchTimer = setTimeout(() => run(loadDocs), SEARCH_DELAY_MS);
   });
 
-  root.addEventListener('change', event => {
-    if (!event.target.dataset.assign) return;
-    const select = event.target;
-    const catalogId = select.value || null;
-    const doc = state.doc;
-    run(async () => {
-      try {
-        await api.updateTranscript(doc.id, { catalog_id: catalogId });
-      } catch (error) {
-        if (state.doc?.id === doc.id) select.value = doc.catalog_id ?? '';
-        throw error;
-      }
-      doc.catalog_id = catalogId;
-      if (state.doc?.id === doc.id) {
-        state.catalogId = catalogId ?? NO_CATALOG;
-        state.query = '';
-      }
-      await reload();
-    });
-  });
-
   root.addEventListener('keydown', event => {
-    if (event.target.id === 'library-ask' && event.key === 'Enter' && !event.shiftKey) {
-      event.preventDefault();
-      ask(event.target.value);
-    }
-    if (event.target === resizer && (event.key === 'ArrowLeft' || event.key === 'ArrowRight')) {
-      event.preventDefault();
-      const step = event.key === 'ArrowLeft' ? -DOCS_KEY_STEP : DOCS_KEY_STEP;
-      resizeDocs(keyboardDocsWidth({ open: state.layout.docsOpen, width: docsColumnWidth(), step }));
-      saveLayout();
-    }
+    if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+    const name = Object.keys(columns).find(key => columns[key].resizer === event.target);
+    if (!name) return;
+    event.preventDefault();
+    const column = columns[name];
+    const step = event.key === 'ArrowLeft' ? -DOCS_KEY_STEP : DOCS_KEY_STEP;
+    resizeColumn(name, keyboardDocsWidth({ open: state.layout[column.open], width: columnWidth(name), step, limits: column.limits }));
+    saveLayout();
   });
 
-  resizer.addEventListener('pointerdown', event => {
-    event.preventDefault();
-    resizer.focus({ preventScroll: true });
-    resizer.setPointerCapture(event.pointerId);
-    drag = { startX: event.clientX, startWidth: docsColumnWidth(), restoreWidth: state.layout.docsWidth, snapUntil: 0 };
-    explorer.classList.add('is-resizing');
-  });
-  resizer.addEventListener('pointermove', event => {
-    if (!drag) return;
-    explorer.classList.toggle('is-resizing', performance.now() >= drag.snapUntil);
-    resizeDocs(drag.startWidth + event.clientX - drag.startX);
-  });
-  resizer.addEventListener('pointerup', endDrag);
-  resizer.addEventListener('pointercancel', endDrag);
+  for (const [name, column] of Object.entries(columns)) {
+    column.resizer.addEventListener('pointerdown', event => {
+      event.preventDefault();
+      column.resizer.focus({ preventScroll: true });
+      column.resizer.setPointerCapture(event.pointerId);
+      drag = { column: name, startX: event.clientX, startWidth: columnWidth(name), restoreWidth: state.layout[column.width], snapUntil: 0 };
+      explorer.classList.add('is-resizing');
+    });
+    column.resizer.addEventListener('pointermove', event => {
+      if (!drag || drag.column !== name) return;
+      explorer.classList.toggle('is-resizing', performance.now() >= drag.snapUntil);
+      resizeColumn(name, drag.startWidth + event.clientX - drag.startX);
+    });
+    column.resizer.addEventListener('pointerup', endDrag);
+    column.resizer.addEventListener('pointercancel', endDrag);
+  }
   const syncAfterTransition = event => {
-    if (event.target === explorer && docsColumnWidth() > 0) syncResizer();
+    if (event.target === explorer && Object.keys(columns).some(name => columnWidth(name) > 0)) syncResizer();
   };
   explorer.addEventListener('transitionend', syncAfterTransition);
   explorer.addEventListener('transitioncancel', syncAfterTransition);
@@ -793,11 +932,13 @@ export function createLibraryView({ root, audio, dialog, menu, iconPopover }) {
     show: () => run(reload),
     hide() {
       iconPicker.close();
+      askPanel.hide();
       player.pause();
     },
     open({ catalogId, transcriptId }) {
       state.catalogId = catalogId ?? NO_CATALOG;
       state.docId = transcriptId;
+      pendingSeek = null;
       state.doc = null;
       state.query = '';
       state.tab = 'text';

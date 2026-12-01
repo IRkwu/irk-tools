@@ -23,6 +23,9 @@ VIDEO_PROCESS_TIMEOUT_SECONDS = 21600
 TRANSCRIBE_TIMEOUT_SECONDS = 21600
 UPLOAD_CHUNK_BYTES = 32 * 1024**2
 UPLOAD_TTL_SECONDS = 3600
+DEFAULT_OLLAMA_URL = "http://127.0.0.1:11434"
+DEFAULT_ASK_MODEL = "qwen3.5:4b"
+DEFAULT_EMBED_MODEL = "qwen3-embedding:0.6b"
 PRIVATE_NETWORKS = tuple(
     ip_network(value)
     for value in (
@@ -110,6 +113,10 @@ class Settings:
     lan_clients: tuple[IPv4Network | IPv6Network, ...] | None = None
     upload_chunk_bytes: int = UPLOAD_CHUNK_BYTES
     upload_ttl_seconds: float = UPLOAD_TTL_SECONDS
+    ollama_enabled: bool | None = None
+    ollama_url: str | None = None
+    ask_model: str | None = None
+    embed_model: str | None = None
 
     def __post_init__(self) -> None:
         if self.lan_enabled is None:
@@ -118,6 +125,17 @@ class Settings:
             self.lan_hosts = parse_lan_hosts(_config_value("TOOLS_LAN_HOSTS"))
         if self.lan_clients is None:
             self.lan_clients = parse_lan_clients(_config_value("TOOLS_LAN_CLIENTS"))
+        if self.ollama_enabled is None:
+            self.ollama_enabled = _config_value("TOOLS_OLLAMA") == "1"
+        if self.ollama_url is None:
+            self.ollama_url = _config_value("TOOLS_OLLAMA_URL") or DEFAULT_OLLAMA_URL
+        self.ollama_url = self.ollama_url.rstrip("/")
+        if self.ollama_enabled and not self.ollama_url.startswith(("http://", "https://")):
+            raise ValueError("TOOLS_OLLAMA_URL debe empezar con http:// o https://")
+        if self.ask_model is None:
+            self.ask_model = _config_value("TOOLS_ASK_MODEL") or DEFAULT_ASK_MODEL
+        if self.embed_model is None:
+            self.embed_model = _config_value("TOOLS_EMBED_MODEL") or DEFAULT_EMBED_MODEL
         if not isinstance(self.root_dir, (str, os.PathLike)):
             raise TypeError("root_dir debe ser una ruta")
         self.root_dir = Path(self.root_dir).resolve()
