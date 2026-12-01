@@ -1,6 +1,7 @@
 from __future__ import annotations
 
-from contextlib import asynccontextmanager
+import asyncio
+from contextlib import asynccontextmanager, suppress
 import json
 import logging
 import re
@@ -13,16 +14,18 @@ from urllib.parse import urlsplit
 
 from fastapi import Depends, FastAPI, File, Form, HTTPException, Query, Request, UploadFile
 from fastapi.concurrency import run_in_threadpool
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import ValidationError
 from starlette.datastructures import MutableHeaders
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
+from .core.access import AccessGuardMiddleware, is_loopback_client
 from .core.config import (
     MAX_AUDIO_BYTES,
     MAX_VIDEO_BYTES,
     MULTIPART_MARGIN_BYTES,
+    UPLOAD_CHUNK_BYTES,
     Settings,
 )
 from .tools.images.service import process_images
@@ -51,6 +54,7 @@ from .shared.local_files import (
     PreviewTool,
     regular_file_stat,
 )
+from .shared.uploads import UploadCreate, UploadError, UploadStore
 from .shared.ffmpeg import _find_executable, _validate_audio_source, probe_media
 from .shared.hardware import detect_hardware
 from .shared.media_info import summarize_media
@@ -66,6 +70,7 @@ from .shared.file_picker import (
     NativeFilePicker,
     PickerBusyError,
     PickerUnavailableError,
+    Selection,
 )
 from .core.runtime import exclusive_lock, runtime_lock_path
 from .tools.transcribe.service import (
@@ -210,15 +215,6 @@ async def _close_uploads(files: list[UploadFile]) -> None:
         raise
 
 
-def _is_local_authority(authority: str) -> bool:
-    try:
-        parsed = urlsplit(f"//{authority}")
-        parsed.port
-    except ValueError:
-        return False
-    return parsed.hostname in {"127.0.0.1", "localhost", "::1"}
-
-
 def _origin_matches_host(origin: str, host: str) -> bool:
     try:
         return urlsplit(origin).netloc == host
@@ -228,14 +224,36 @@ def _origin_matches_host(origin: str, host: str) -> bool:
 
 def _require_same_origin(request: Request) -> None:
     host = request.headers.get("host", "")
-    if not _is_local_authority(host):
-        raise HTTPException(status_code=403, detail="Origen no permitido.")
     origin = request.headers.get("origin")
     if origin is not None and not _origin_matches_host(origin, host):
         raise HTTPException(status_code=403, detail="Origen no permitido.")
     fetch_site = request.headers.get("sec-fetch-site")
     if fetch_site is not None and fetch_site != "same-origin":
         raise HTTPException(status_code=403, detail="Origen no permitido.")
+
+
+_LOCAL_PICKER_ONLY = "El selector de archivos solo funciona en el propio PC."
+
+
+def _require_loopback_client(request: Request) -> None:
+    if not is_loopback_client(request.scope):
+        raise HTTPException(status_code=403, detail=_LOCAL_PICKER_ONLY)
+
+
+def _selection(request: Request, tool: str, token: str) -> Selection:
+    selection = request.app.state.local_selections.lookup(tool, token)
+    if selection is None or (selection.kind != "upload" and not is_loopback_client(request.scope)):
+        raise HTTPException(status_code=404, detail=_MISSING_SELECTION)
+    return selection
+
+
+async def _clean_uploads_periodically(uploads: UploadStore, interval_seconds: float) -> None:
+    while True:
+        await asyncio.sleep(interval_seconds)
+        try:
+            await run_in_threadpool(uploads.cleanup)
+        except OSError:
+            logger.exception("No se pudieron limpiar las subidas vencidas.")
 
 
 def _require_local_json(request: Request) -> None:
@@ -245,7 +263,9 @@ def _require_local_json(request: Request) -> None:
         raise HTTPException(status_code=415, detail="La solicitud debe ser JSON.")
 
 
-def _content_length_rejection(raw_length: str | None) -> JSONResponse | None:
+def _content_length_rejection(
+    raw_length: str | None, limit: int = _MAX_REQUEST_BYTES
+) -> JSONResponse | None:
     if raw_length is None:
         return JSONResponse(
             status_code=411,
@@ -263,7 +283,7 @@ def _content_length_rejection(raw_length: str | None) -> JSONResponse | None:
             status_code=400,
             content={"detail": "Content-Length no es válido."},
         )
-    if content_length > _MAX_REQUEST_BYTES:
+    if content_length > limit:
         return JSONResponse(
             status_code=413,
             content={"detail": "La carga supera el tamaño máximo permitido."},
@@ -272,8 +292,9 @@ def _content_length_rejection(raw_length: str | None) -> JSONResponse | None:
 
 
 class UploadGuardMiddleware:
-    def __init__(self, app: ASGIApp) -> None:
+    def __init__(self, app: ASGIApp, chunk_limit: int = UPLOAD_CHUNK_BYTES) -> None:
         self.app = app
+        self.chunk_limit = chunk_limit
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] != "http":
@@ -284,6 +305,14 @@ class UploadGuardMiddleware:
         path = request.url.path
         if request.method == "POST" and path == "/api/jobs":
             rejection = _content_length_rejection(request.headers.get("content-length"))
+            if rejection is not None:
+                await rejection(scope, receive, send)
+                return
+
+        if request.method == "PUT" and path.startswith("/api/uploads/"):
+            rejection = _content_length_rejection(
+                request.headers.get("content-length"), self.chunk_limit
+            )
             if rejection is not None:
                 await rejection(scope, receive, send)
                 return
@@ -306,12 +335,14 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     frontend_dir = Path(__file__).resolve().parents[1] / "frontend"
     index_path = frontend_dir / "index.html"
     upload_spool_dir = limits.root_dir.parent / "uploads"
+    staged_dir = limits.root_dir.parent / "staged"
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         with exclusive_lock(runtime_lock_path(limits.root_dir)):
             previous_tempdir = tempfile.tempdir
             manager: JobManager | None = None
+            upload_cleanup: asyncio.Task[None] | None = None
             try:
                 upload_spool_dir.mkdir(parents=True, exist_ok=True)
                 tempfile.tempdir = str(upload_spool_dir)
@@ -321,6 +352,14 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                     cleanup_interval_seconds=limits.cleanup_interval_seconds,
                 )
                 app.state.manager = manager
+                app.state.uploads = UploadStore(
+                    staged_dir,
+                    limits.upload_ttl_seconds,
+                    on_remove=lambda upload: app.state.local_selections.forget(upload.tool, upload.token),
+                )
+                upload_cleanup = asyncio.create_task(
+                    _clean_uploads_periodically(app.state.uploads, limits.cleanup_interval_seconds)
+                )
                 app.state.file_picker = NativeFilePicker()
                 app.state.waveforms = WaveformRunner()
                 try:
@@ -330,6 +369,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                     app.state.library = None
                 yield
             finally:
+                if upload_cleanup is not None:
+                    upload_cleanup.cancel()
+                    with suppress(asyncio.CancelledError):
+                        await upload_cleanup
                 try:
                     try:
                         if app.state.waveforms is not None:
@@ -341,6 +384,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                             manager.close()
                 finally:
                     app.state.manager = None
+                    app.state.uploads = None
                     app.state.file_picker = None
                     app.state.waveforms = None
                     app.state.library = None
@@ -349,6 +393,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app = FastAPI(lifespan=lifespan)
     app.state.settings = limits
     app.state.manager = None
+    app.state.uploads = None
     app.state.library = None
     app.state.file_picker = None
     app.state.waveforms = None
@@ -358,7 +403,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.upload_spool_dir = upload_spool_dir
     app.include_router(library_router)
 
-    app.add_middleware(UploadGuardMiddleware)
+    app.add_middleware(UploadGuardMiddleware, chunk_limit=limits.upload_chunk_bytes)
+    app.add_middleware(AccessGuardMiddleware, settings=limits)
 
     def run_transcription(
         job_id: str,
@@ -527,7 +573,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             request.app.state.hardware = detected
         return detected
 
-    @app.post("/api/local-files/pick", dependencies=[Depends(_require_local_json)])
+    @app.post(
+        "/api/local-files/pick",
+        dependencies=[Depends(_require_loopback_client), Depends(_require_local_json)],
+    )
     async def pick_local_file(
         payload: LocalPickRequest, request: Request
     ) -> dict[str, object]:
@@ -568,9 +617,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     async def preview_local_file(
         tool: PreviewTool, token: str, request: Request
     ) -> PreviewResponse:
-        source = request.app.state.local_selections.resolve(tool, token)
-        if source is None:
-            raise HTTPException(status_code=404, detail=_MISSING_SELECTION)
+        source = _selection(request, tool, token).path
         source_stat = await run_in_threadpool(regular_file_stat, source)
         if source_stat is None:
             raise HTTPException(status_code=404, detail=_MISSING_SELECTION)
@@ -593,9 +640,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     async def local_file_info(
         tool: LocalTool, token: str, request: Request
     ) -> dict[str, object]:
-        source = request.app.state.local_selections.resolve(tool, token)
-        if source is None:
-            raise HTTPException(status_code=404, detail=_MISSING_SELECTION)
+        source = _selection(request, tool, token).path
         if await run_in_threadpool(regular_file_stat, source) is None:
             raise HTTPException(status_code=404, detail=_MISSING_SELECTION)
         try:
@@ -615,9 +660,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     async def local_waveform(
         tool: WaveformTool, token: str, request: Request
     ) -> dict[str, list[float]]:
-        source = request.app.state.local_selections.resolve(tool, token)
-        if source is None:
-            raise HTTPException(status_code=404, detail=_MISSING_SELECTION)
+        source = _selection(request, tool, token).path
         runner: WaveformRunner = request.app.state.waveforms
 
         def build() -> list[float]:
@@ -652,9 +695,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     async def submit_local_job(
         payload: LocalJobRequest, request: Request
     ) -> dict[str, str]:
-        source = request.app.state.local_selections.resolve(payload.tool, payload.token)
-        if source is None:
-            raise HTTPException(status_code=404, detail=_MISSING_SELECTION)
+        selection = _selection(request, payload.tool, payload.token)
+        source = selection.path
         worker_options = parse_options(payload.tool, json.dumps(payload.options))
         try:
             _require_video_executables()
@@ -668,6 +710,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         except BusyError as exc:
             raise HTTPException(status_code=409, detail=str(exc)) from exc
         started = False
+        uploads: UploadStore | None = request.app.state.uploads
+        pinned = False
         try:
             processor = {
                 "audio": extract_audio,
@@ -680,29 +724,108 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 manager.update_progress(job.id, value, detail)
 
             def run(destination: Path):
-                if payload.tool == "transcribe":
-                    return run_transcription(
-                        job.id, source, source.name, worker_options, destination
+                try:
+                    if payload.tool == "transcribe":
+                        return run_transcription(
+                            job.id, source, selection.name, worker_options, destination
+                        )
+                    return processor(
+                        source,
+                        selection.name,
+                        worker_options,
+                        destination,
+                        limits,
+                        on_progress=report_progress,
                     )
-                return processor(
-                    source,
-                    source.name,
-                    worker_options,
-                    destination,
-                    limits,
-                    on_progress=report_progress,
-                )
+                finally:
+                    if pinned:
+                        uploads.unpin(payload.token)
 
+            if selection.kind == "upload" and uploads is not None:
+                try:
+                    uploads.pin(payload.token)
+                except UploadError as exc:
+                    raise HTTPException(status_code=exc.status, detail=exc.detail) from exc
+                pinned = True
             manager.start(job.id, run)
             started = True
         except BaseException:
             if not started:
+                if pinned:
+                    try:
+                        uploads.unpin(payload.token)
+                    except Exception:
+                        pass
                 try:
                     manager.fail(job.id, "No se pudo iniciar el trabajo.")
                 except Exception:
                     pass
             raise
         return {"id": job.id, "status": "processing"}
+
+    def _upload_store(request: Request) -> UploadStore:
+        store = request.app.state.uploads
+        if store is None:
+            raise HTTPException(status_code=503, detail="La herramienta local no está lista.")
+        return store
+
+    @app.post("/api/uploads", status_code=201, dependencies=[Depends(_require_local_json)])
+    async def create_upload(payload: UploadCreate, request: Request) -> dict[str, object]:
+        extension = _extension(payload.name)
+        if extension not in _LOCAL_EXTENSIONS[payload.tool]:
+            raise HTTPException(status_code=422, detail=_LOCAL_EXTENSION_ERRORS[payload.tool])
+        size_limit = (
+            limits.max_audio_bytes
+            if payload.tool in {"trim_audio", "transcribe"}
+            else limits.max_video_bytes
+        )
+        if payload.size > size_limit:
+            raise HTTPException(status_code=413, detail="El archivo supera el tamaño permitido.")
+        name = payload.name.replace("\\", "/").rsplit("/", 1)[-1]
+        try:
+            upload = await run_in_threadpool(
+                _upload_store(request).create, payload.tool, name, payload.size, extension
+            )
+        except UploadError as exc:
+            raise HTTPException(status_code=exc.status, detail=exc.detail) from exc
+        return {"token": upload.token, "chunk_size": limits.upload_chunk_bytes}
+
+    @app.put("/api/uploads/{token}", dependencies=[Depends(_require_same_origin)])
+    async def write_upload(
+        token: str, request: Request, offset: Annotated[int, Query(ge=0)]
+    ) -> dict[str, object]:
+        content_type = request.headers.get("content-type", "").split(";", 1)[0].strip()
+        if content_type.casefold() != "application/octet-stream":
+            raise HTTPException(
+                status_code=415, detail="La parte debe enviarse como application/octet-stream."
+            )
+        data = await request.body()
+        if len(data) > limits.upload_chunk_bytes:
+            raise HTTPException(status_code=413, detail="La carga supera el tamaño máximo permitido.")
+        try:
+            upload = await run_in_threadpool(_upload_store(request).write, token, offset, data)
+        except UploadError as exc:
+            raise HTTPException(status_code=exc.status, detail=exc.detail) from exc
+        if upload.complete:
+            request.app.state.local_selections.store(
+                upload.tool, upload.token, upload.path, kind="upload", name=upload.name
+            )
+        return upload.status()
+
+    @app.get("/api/uploads/{token}")
+    async def upload_status(token: str, request: Request) -> dict[str, object]:
+        try:
+            return _upload_store(request).get(token).status()
+        except UploadError as exc:
+            raise HTTPException(status_code=exc.status, detail=exc.detail) from exc
+
+    @app.delete("/api/uploads/{token}", status_code=204, dependencies=[Depends(_require_same_origin)])
+    async def delete_upload(token: str, request: Request) -> Response:
+        try:
+            await run_in_threadpool(_upload_store(request).delete, token)
+        except UploadError as exc:
+            raise HTTPException(status_code=exc.status, detail=exc.detail) from exc
+        return Response(status_code=204)
 
     @app.get("/api/jobs/active", dependencies=[Depends(_require_same_origin)])
     async def active_job(request: Request) -> dict[str, dict[str, object] | None]:

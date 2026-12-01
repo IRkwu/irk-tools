@@ -162,3 +162,27 @@ export async function waitForJob(id, onUpdate = () => {}, signal) {
     await delay(750, signal);
   }
 }
+
+export function createUpload(tool, file, signal) {
+  return requestJSON('/api/uploads', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ tool, name: file.name, size: file.size })
+  }, signal);
+}
+
+export function sendUploadChunk(token, offset, blob, signal) {
+  return requestJSON(`/api/uploads/${encodeURIComponent(token)}?offset=${offset}`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/octet-stream' },
+    body: blob
+  }, signal);
+}
+
+export function fetchUploadStatus(token, signal) {
+  return requestJSON(`/api/uploads/${encodeURIComponent(token)}`, { method: 'GET' }, signal);
+}
+
+export function deleteUpload(token) {
+  return requestJSON(`/api/uploads/${encodeURIComponent(token)}`, { method: 'DELETE' });
+}

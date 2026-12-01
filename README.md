@@ -1,6 +1,6 @@
 # irk-tools
 
-irk-tools reúne en una sola interfaz varias utilidades para trabajar con imágenes, audio, video y transcripciones. Funciona por completo en este equipo: el servidor escucha solo en `127.0.0.1:8765` y los archivos no se envían a servicios externos.
+irk-tools reúne en una sola interfaz varias utilidades para trabajar con imágenes, audio, video y transcripciones. Funciona por completo en este equipo: por defecto el servidor escucha solo en `127.0.0.1:8765` y los archivos no se envían a servicios externos.
 
 ## Funcionalidades
 
@@ -54,6 +54,10 @@ Los catálogos forman una biblioteca permanente para ordenar las transcripciones
 - **Preguntar:** la pestaña para consultar un catálogo ya tiene su interfaz, pero todavía no responde porque no hay una IA conectada.
 
 La biblioteca se guarda en `datos/biblioteca`, dentro del repositorio e ignorada por git. Para usar otra ubicación, copia `.env.example` como `.env` y define `TOOLS_LIBRARY_DIR` con una ruta absoluta o con una ruta relativa dentro de `datos/` (por ejemplo, `datos/mi-biblioteca`), para que git la ignore.
+
+## Usar desde otro dispositivo de la red local
+
+`python manage_tools.py start --lan` (o `iniciar-tools-red.cmd`) escucha en todas las interfaces e imprime la dirección para abrir desde la tablet. Solo responde a IPs privadas. Para limitarlo a ciertos equipos, define en `.env` `TOOLS_LAN_CLIENTS` con IPs o redes separadas por comas, por ejemplo `192.168.1.40`. Para entrar por nombre en lugar de por IP, agrega ese nombre a `TOOLS_LAN_HOSTS`. Desde otro dispositivo, los archivos se suben al PC por la red antes de procesarse. El modo red no pide contraseña y va por HTTP sin cifrar: úsalo solo en redes de confianza. Para volver al modo solo local: `python manage_tools.py stop` y luego `start`.
 
 ## Dependencias externas
 

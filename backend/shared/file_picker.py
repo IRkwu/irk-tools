@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from dataclasses import dataclass
 from pathlib import Path
 import secrets
 import subprocess
@@ -89,23 +90,43 @@ class NativeFilePicker:
             process.terminate()
 
 
+@dataclass(frozen=True)
+class Selection:
+    path: Path
+    kind: str
+    name: str
+
+
 class LocalSelections:
     def __init__(self) -> None:
         self._lock = threading.Lock()
-        self._selections: dict[str, tuple[str, Path]] = {}
+        self._selections: dict[str, tuple[str, Selection]] = {}
 
     def remember(self, tool: str, path: Path) -> str:
         token = secrets.token_urlsafe(32)
-        with self._lock:
-            self._selections[tool] = (token, path)
+        self.store(tool, token, path, kind="native")
         return token
 
-    def resolve(self, tool: str, token: str) -> Path | None:
+    def store(self, tool: str, token: str, path: Path, *, kind: str, name: str | None = None) -> None:
         with self._lock:
-            selection = self._selections.get(tool)
-        if selection is None:
+            self._selections[tool] = (token, Selection(path, kind, name or path.name))
+
+    def lookup(self, tool: str, token: str) -> Selection | None:
+        with self._lock:
+            entry = self._selections.get(tool)
+        if entry is None:
             return None
-        current, path = selection
+        current, selection = entry
         if not secrets.compare_digest(current.encode("utf-8"), token.encode("utf-8")):
             return None
-        return path
+        return selection
+
+    def resolve(self, tool: str, token: str) -> Path | None:
+        selection = self.lookup(tool, token)
+        return None if selection is None else selection.path
+
+    def forget(self, tool: str, token: str) -> None:
+        with self._lock:
+            entry = self._selections.get(tool)
+            if entry is not None and secrets.compare_digest(entry[0].encode("utf-8"), token.encode("utf-8")):
+                del self._selections[tool]

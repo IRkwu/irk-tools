@@ -1,4 +1,4 @@
-import { APIError, cancelJob, fetchActiveJob, fetchJob, fetchLocalInfo, fetchTranscribeHardware, fetchTranscript, localPreviewUrl, pickLocalFile, submitJob, submitLocalJob, waitForJob } from './shared/api.js';
+import { APIError, cancelJob, createUpload, deleteUpload, fetchActiveJob, fetchJob, fetchLocalInfo, fetchTranscribeHardware, fetchTranscript, fetchUploadStatus, localPreviewUrl, pickLocalFile, sendUploadChunk, submitJob, submitLocalJob, waitForJob } from './shared/api.js';
 import { bindDropZone } from './shared/drop.js';
 import { DROP_BLOCKED_MESSAGE, DROP_OFF_NOTE, dropDecision, fileKind } from './shared/drop-settings.js';
 import { createSettingsDialog } from './shared/settings-dialog.js';
@@ -13,6 +13,9 @@ import { createAudioControls } from './features/media/audio-controls.js';
 import { createCompressControls } from './features/media/compress-controls.js';
 import { collectCompressOptions } from './features/media/compress-options.js';
 import { clock } from './shared/time.js';
+import { isRemoteClient } from './shared/client-mode.js';
+import { uploadInChunks } from './shared/chunked-upload.js';
+import { REMOTE_HINTS, UPLOAD_WAIT_MESSAGE, hintId, uploadMeta } from './shared/remote-texts.js';
 import { createJobProgress } from './shared/job-progress.js';
 import { forgetJob, recalledJobId, rememberJob, resumableJob } from './shared/job-resume.js';
 import { createLibrarySave } from './features/library/library-save.js';
@@ -72,8 +75,6 @@ const TOOL_INFO = {
 };
 
 const LIBRARY_INFO = {
-  section: 'Biblioteca',
-  label: 'Catálogos',
   heading: 'Catálogos',
   intro: 'Ordena tus transcripciones por tema y haz preguntas sobre cada catálogo.'
 };
@@ -167,6 +168,8 @@ const librarySave = createLibrarySave({ onOpen: target => showLibrary(target) })
 
 let pickingFile = false;
 const NATIVE_PICKER_TOOLS = new Set(['audio', 'trim', 'compress', 'trim_audio', 'transcribe']);
+const remoteClient = isRemoteClient(location.hostname);
+const uploadApi = { createUpload, sendUploadChunk, fetchUploadStatus };
 
 function isMediaTool(tool) {
   return mediaControllers.has(tool);
@@ -199,6 +202,12 @@ function makeEntry(file, withPreview = false) {
 
 function releaseEntry(entry) {
   if (entry?.url?.startsWith('blob:')) URL.revokeObjectURL(entry.url);
+  entry?.upload?.controller.abort();
+  if (entry?.uploadToken) deleteUpload(entry.uploadToken).catch(() => {});
+  if (entry) {
+    entry.upload = null;
+    entry.uploadToken = null;
+  }
 }
 
 function clearResult(tool) {
@@ -274,7 +283,16 @@ function renderFileList(tool) {
     name.title = entry.file.name;
     const meta = document.createElement('small');
     meta.className = 'file-meta';
-    meta.textContent = entryMeta(entry, tool);
+    meta.textContent = entry.upload ? uploadMeta(entry.upload, formatBytes) : entryMeta(entry, tool);
+    meta.classList.toggle('is-failed', entry.upload?.state === 'failed');
+    if (entry.upload?.state === 'failed') {
+      const retry = document.createElement('button');
+      retry.type = 'button';
+      retry.className = 'text-button';
+      retry.dataset.retryUpload = tool;
+      retry.textContent = 'Reintentar';
+      meta.append(retry);
+    }
     copy.append(name);
     const remove = document.createElement('button');
     remove.type = 'button';
@@ -283,6 +301,19 @@ function renderFileList(tool) {
     remove.dataset.entryIndex = String(state[tool].files.indexOf(entry));
     remove.setAttribute('aria-label', `Quitar ${entry.file.name}`);
     copy.append(meta);
+    if (entry.upload?.state === 'uploading') {
+      const track = document.createElement('span');
+      track.className = 'upload-track';
+      track.setAttribute('role', 'progressbar');
+      track.setAttribute('aria-label', 'Subida');
+      track.setAttribute('aria-valuemin', '0');
+      track.setAttribute('aria-valuemax', '100');
+      const fill = document.createElement('span');
+      fill.className = 'upload-fill';
+      paintUploadProgress(track, fill, entry.upload);
+      track.append(fill);
+      copy.append(track);
+    }
     remove.textContent = 'Quitar';
     item.append(thumb, copy);
     item.append(remove);
@@ -490,8 +521,6 @@ function render() {
   const active = state.activeJob;
   const inLibrary = state.view === 'library';
   const info = inLibrary ? LIBRARY_INFO : TOOL_INFO[tool];
-  document.querySelector('#breadcrumb-section').textContent = inLibrary ? LIBRARY_INFO.section : 'Herramientas';
-  document.querySelector('#breadcrumb-current').textContent = info.label;
   document.querySelector('#page-heading').textContent = info.heading;
   document.querySelector('#page-intro').textContent = info.intro;
   toolsView.hidden = inLibrary;
@@ -505,14 +534,16 @@ function render() {
   forms.forEach((form, key) => {
     form.classList.toggle('is-hidden', key !== tool);
     const feedback = form.querySelector('.form-feedback');
-    feedback.textContent = state[key].error;
+    const uploading = state[key].files.some(entry => entry.upload?.state === 'uploading');
+    feedback.textContent = state[key].error || (uploading ? UPLOAD_WAIT_MESSAGE : '');
     feedback.classList.toggle('is-info', state[key].errorTone === 'info');
+    if (uploading && !state[key].error) feedback.classList.add('is-info');
     const processButton = form.querySelector('.primary-button');
     const editor = mediaControllers.get(key)?.editor;
     processButton.textContent = key === 'images'
       ? imagesTool.actionLabel(state.images.files.length)
       : editor && form.elements.mode.value === 'delete' ? 'Eliminar selección' : TOOL_INFO[key].action;
-    processButton.disabled = state[key].files.length === 0 || Boolean(active) || pickingFile || Boolean(editor?.coversWholeFile());
+    processButton.disabled = state[key].files.length === 0 || state[key].files.some(entry => entry.upload) || Boolean(active) || pickingFile || Boolean(editor?.coversWholeFile());
     form.querySelectorAll('input:not([data-transcript-control]), select, [data-choose], [data-clear], [data-remove-file], [data-play-selection], [data-time-range], [data-media-toggle]').forEach(control => {
       control.disabled = isControlDisabled(control, active, previewControllers.get(key)) || (pickingFile && control.matches('[data-choose]'));
     });
@@ -611,6 +642,7 @@ function addFiles(tool, fileList) {
       if (tool === 'transcribe') transcribeTool.setAudio(entry.url, entry);
       if (playerPreviews.has(tool)) resetPlayerPreview(tool, entry.url);
       if (previewControllers.has(tool)) loadMediaInfo(tool, entry);
+      if (remoteClient && NATIVE_PICKER_TOOLS.has(tool)) startUpload(tool, entry);
     }
   }
   if (accepted.length) clearResult(tool);
@@ -678,10 +710,70 @@ async function chooseLocalFile(tool) {
   }
 }
 
+async function startUpload(tool, entry, resume = null) {
+  const controller = new AbortController();
+  entry.upload = { state: 'uploading', received: resume ? entry.upload?.received ?? 0 : 0, size: entry.file.size, chunkSize: resume?.chunkSize ?? null, controller };
+  setError(tool, '');
+  renderFileList(tool);
+  try {
+    const token = await uploadInChunks({
+      file: entry.file,
+      tool,
+      api: uploadApi,
+      resume,
+      signal: controller.signal,
+      onToken: info => {
+        if (entry.upload?.controller !== controller) {
+          deleteUpload(info.token).catch(() => {});
+          return;
+        }
+        entry.uploadToken = info.token;
+        entry.upload.chunkSize = info.chunkSize;
+      },
+      onProgress: received => {
+        if (entry.upload?.controller !== controller) return;
+        entry.upload.received = received;
+        renderUploadProgress(tool, entry);
+      }
+    });
+    if (entry.upload?.controller !== controller) return;
+    entry.upload = null;
+    entry.localToken = token;
+    if (state[tool].files[0] === entry) {
+      loadMediaInfo(tool, entry);
+      const editor = mediaControllers.get(tool);
+      if (tool === 'trim_audio' && Number(editor.element.duration) > 0) editor.editor.loadVisuals(entry);
+      if (tool === 'transcribe') transcribeTool.reloadWave(entry);
+    }
+  } catch (error) {
+    if (entry.upload?.controller !== controller || error?.name === 'AbortError') return;
+    entry.upload.state = 'failed';
+    if (error?.status === 404) entry.uploadToken = null;
+    setError(tool, error instanceof APIError ? error.message : 'No se pudo subir el archivo.');
+  }
+  renderFileList(tool);
+  render();
+}
+
+function renderUploadProgress(tool, entry) {
+  const list = document.querySelector(`#${tool}-list`);
+  const meta = list?.querySelector('.file-meta');
+  const track = list?.querySelector('.upload-track');
+  const fill = list?.querySelector('.upload-fill');
+  if (meta) meta.textContent = uploadMeta(entry.upload, formatBytes);
+  if (track && fill) paintUploadProgress(track, fill, entry.upload);
+}
+
+function paintUploadProgress(track, fill, upload) {
+  const percent = upload.size ? upload.received / upload.size * 100 : 0;
+  fill.style.width = `${percent}%`;
+  track.setAttribute('aria-valuenow', String(Math.round(percent)));
+}
+
 async function processTool(tool) {
   const toolState = state[tool];
   const form = forms.get(tool);
-  if (state.activeJob || pickingFile || toolState.files.length === 0) return;
+  if (state.activeJob || pickingFile || toolState.files.length === 0 || toolState.files.some(entry => entry.upload)) return;
   setError(tool, '');
   let options;
   try {
@@ -846,7 +938,7 @@ jobCancelButton.addEventListener('click', cancelActiveJob);
 
 document.querySelectorAll('[data-choose]').forEach(button => {
   button.addEventListener('click', () => {
-    if (NATIVE_PICKER_TOOLS.has(button.dataset.choose)) chooseLocalFile(button.dataset.choose);
+    if (NATIVE_PICKER_TOOLS.has(button.dataset.choose) && !remoteClient) chooseLocalFile(button.dataset.choose);
     else forms.get(button.dataset.choose)?.querySelector('.file-input')?.click();
   });
 });
@@ -855,8 +947,10 @@ document.querySelectorAll('.file-input').forEach(input => {
   input.addEventListener('change', () => {
     const tool = input.closest('[data-tool-form]')?.dataset.toolForm;
     if (!tool) return;
-    addFiles(tool, input.files);
+    const files = [...input.files];
     input.value = '';
+    if (remoteClient && NATIVE_PICKER_TOOLS.has(tool)) handleDrop(tool, files);
+    else addFiles(tool, files);
   });
 });
 
@@ -873,8 +967,11 @@ function applyDropSettings(settings) {
   });
 }
 
+const settingsElement = document.querySelector('#settings');
+if (remoteClient) settingsElement.dataset.remote = 'true';
+
 const dropSettings = createSettingsDialog({
-  dialog: document.querySelector('#settings'),
+  dialog: settingsElement,
   openButton: document.querySelector('#open-settings'),
   storage: (() => { try { return localStorage; } catch { return null; } })(),
   onChange: applyDropSettings,
@@ -882,6 +979,13 @@ const dropSettings = createSettingsDialog({
 });
 const heavyFileDialog = createHeavyFileDialog(document.querySelector('#heavy-file'));
 applyDropSettings(dropSettings.current());
+
+if (remoteClient) {
+  Object.entries(REMOTE_HINTS).forEach(([tool, text]) => {
+    const hint = document.getElementById(hintId(tool));
+    if (hint) hint.textContent = text;
+  });
+}
 
 function flashBlocked(tool) {
   const zone = document.querySelector(`[data-drop-zone="${tool}"]`);
@@ -903,7 +1007,7 @@ async function handleDrop(tool, fileList) {
     return;
   }
   const largest = files.reduce((max, item) => Math.max(max, item.size), 0);
-  const { choice, dontAsk } = await heavyFileDialog.ask({ kind: fileKind(tool), sizeLabel: formatBytes(largest) });
+  const { choice, dontAsk } = await heavyFileDialog.ask({ kind: fileKind(tool), sizeLabel: formatBytes(largest), remote: remoteClient });
   if (dontAsk) dropSettings.disableHeavyWarning();
   if (choice === 'pick') chooseLocalFile(tool);
   else if (choice === 'continue') addFiles(tool, files);
@@ -914,6 +1018,15 @@ document.querySelectorAll('[data-drop-zone]').forEach(zone => {
 });
 
 document.addEventListener('click', event => {
+  const retryUpload = event.target.closest('[data-retry-upload]');
+  if (retryUpload) {
+    const tool = retryUpload.dataset.retryUpload;
+    const entry = state[tool].files[0];
+    if (entry?.upload?.state === 'failed') {
+      startUpload(tool, entry, entry.uploadToken ? { token: entry.uploadToken, chunkSize: entry.upload.chunkSize } : null);
+    }
+    return;
+  }
   const remove = event.target.closest('[data-remove-file]');
   if (remove) {
     const { removeFile: tool, entryIndex } = remove.dataset;

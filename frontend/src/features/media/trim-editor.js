@@ -43,6 +43,7 @@ export function createTrimEditor({ form, media, onSelectionChange, onPlayError }
   const canvas = track.querySelector('canvas');
   const ruler = root.querySelector('[data-trim-ruler]');
   const clockLabel = root.querySelector('[data-trim-clock]');
+  const seekBar = root.querySelector('[data-media-seek]');
   const toggles = [...root.querySelectorAll('[data-media-toggle]')];
   const playIcons = [...root.querySelectorAll('[data-play-icon]')];
   const previewButton = form.querySelector('[data-play-selection]');
@@ -132,6 +133,11 @@ export function createTrimEditor({ form, media, onSelectionChange, onPlayError }
     const current = Number.isFinite(media.currentTime) ? media.currentTime : 0;
     clockLabel.textContent = `${clock(current)} / ${clock(duration)}`;
     if (duration) parts.playhead.style.left = `${Math.min(100, current / duration * 100)}%`;
+    if (seekBar) {
+      seekBar.max = String(duration);
+      seekBar.value = String(Math.min(current, duration));
+      seekBar.setAttribute('aria-valuetext', clock(current));
+    }
     const path = media.paused ? PLAY_PATH : PAUSE_PATH;
     playIcons.forEach(icon => icon.setAttribute('d', path));
     toggles.forEach(button => button.setAttribute('aria-label', media.paused ? 'Reproducir' : 'Pausar'));
@@ -361,6 +367,7 @@ export function createTrimEditor({ form, media, onSelectionChange, onPlayError }
 
   toggles.forEach(button => button.addEventListener('click', togglePlayback));
   previewButton.addEventListener('click', playPreview);
+  seekBar?.addEventListener('input', () => seek(Number(seekBar.value)));
   bindVolumeControls(root, media);
   const fieldLimit = () => duration || Infinity;
   bindTimecodeField(form.elements.start, { max: fieldLimit });

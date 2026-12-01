@@ -5,15 +5,18 @@ from __future__ import annotations
 import argparse
 from contextlib import ExitStack
 from datetime import datetime, timezone
+import ipaddress
 import json
 import os
 from pathlib import Path
+import socket
 import subprocess
 import sys
 import time
 from typing import Any
 import uuid
 
+from backend.core.config import PRIVATE_NETWORKS
 from backend.core.runtime import LockHeldError, exclusive_lock, lock_is_held, runtime_lock_path
 
 
@@ -23,12 +26,30 @@ STATE_PATH = RUNTIME / "state.json"
 LOCK_PATH = RUNTIME / "start.lock"
 SUPERVISOR_LOG = RUNTIME / "supervisor.log"
 SERVER_LOG = RUNTIME / "server.log"
-URL = "http://127.0.0.1:8765"
+PORT = 8765
+URL = f"http://127.0.0.1:{PORT}"
 START_TIMEOUT = 20.0
 STOP_TIMEOUT = 1920.0
 HEARTBEAT_SECONDS = 1.0
 ACTIVE_STATE_MAX_AGE = 5.0
 STALE_RECOVERY_TIMEOUT = 20.0
+
+
+def lan_urls() -> list[str]:
+    try:
+        infos = socket.getaddrinfo(socket.gethostname(), None, socket.AF_INET)
+    except OSError:
+        return []
+    urls = []
+    for address in sorted({info[4][0] for info in infos}):
+        parsed = ipaddress.ip_address(address)
+        if any(parsed in network for network in PRIVATE_NETWORKS if network.version == 4):
+            urls.append(f"http://{address}:{PORT}")
+    return urls
+
+
+def _mode_label(lan: bool) -> str:
+    return "red local" if lan else "solo local"
 
 
 def now_iso() -> str:
@@ -143,6 +164,7 @@ def _update_state(run_id: str, status: str, message: str, **extra: object) -> No
         "updated_at": now_iso(),
         "heartbeat": time.time(),
     }
+    state["lan"] = bool(current.get("lan")) if current else False
     state.update(extra)
     _write_json_atomically(STATE_PATH, state)
 
@@ -159,11 +181,11 @@ def _creation_flags() -> int:
     return int(getattr(subprocess, "CREATE_NO_WINDOW", 0)) | int(getattr(subprocess, "DETACHED_PROCESS", 0))
 
 
-def _spawn_supervisor(run_id: str) -> subprocess.Popen[bytes]:
+def _spawn_supervisor(run_id: str, lan: bool = False) -> subprocess.Popen[bytes]:
     log = SUPERVISOR_LOG.open("ab")
     try:
         return subprocess.Popen(
-            [sys.executable, str(Path(__file__).resolve()), "_supervise", "--run-id", run_id],
+            [sys.executable, str(Path(__file__).resolve()), "_supervise", "--run-id", run_id, *(["--lan"] if lan else [])],
             cwd=str(ROOT),
             stdin=subprocess.DEVNULL,
             stdout=log,
@@ -175,7 +197,7 @@ def _spawn_supervisor(run_id: str) -> subprocess.Popen[bytes]:
         log.close()
 
 
-def _start() -> int:
+def _start(lan: bool = False) -> int:
     ensure_runtime()
     signalled_run = None
     stale_deadline = time.monotonic() + STALE_RECOVERY_TIMEOUT
@@ -189,6 +211,12 @@ def _start() -> int:
                 if current_run != signalled_run and age is not None and age <= ACTIVE_STATE_MAX_AGE and (
                     has_owner or current.get("status") == "starting"
                 ):
+                    if current.get("status") == "running" and bool(current.get("lan")) != lan:
+                        print(
+                            f"irk-tools ya está ejecutándose en modo {_mode_label(bool(current.get('lan')))}. "
+                            "Detenlo con `python manage_tools.py stop` para cambiar de modo."
+                        )
+                        return 1
                     print(
                         f"irk-tools ya está ejecutándose en {URL}"
                         if current.get("status") == "running"
@@ -214,11 +242,12 @@ def _start() -> int:
                     "status": "starting",
                     "message": "Iniciando el supervisor local.",
                     "url": URL,
+                    "lan": lan,
                     "updated_at": now_iso(),
                     "heartbeat": time.time(),
                 })
                 try:
-                    process = _spawn_supervisor(run_id)
+                    process = _spawn_supervisor(run_id, lan)
                 except OSError as error:
                     _update_state(run_id, "error", f"No se pudo iniciar el supervisor: {error}")
                     print(f"No se pudo iniciar irk-tools: {error}")
@@ -238,6 +267,10 @@ def _start() -> int:
             if current.get("status") == "running":
                 print(f"irk-tools está disponible en {URL}")
                 print(f"Registros: {SERVER_LOG}")
+                if lan:
+                    for url in lan_urls():
+                        print(f"En la red local: {url}")
+                    print("La primera vez, Windows puede pedir permiso en el firewall: permite solo redes privadas.")
                 return 0
             if current.get("status") == "error":
                 print(str(current.get("message") or "No se pudo iniciar irk-tools."))
@@ -341,7 +374,7 @@ def _close_served_previews(server: Any) -> None:
     streams.close(abort_client)
 
 
-def _run_managed_server(run_id: str) -> int:
+def _run_managed_server(run_id: str, lan: bool = False) -> int:
     if not valid_run_id(run_id):
         print("Identificador de ejecución no válido.", file=sys.stderr)
         return 2
@@ -351,12 +384,17 @@ def _run_managed_server(run_id: str) -> int:
         print(f"No se pudo cargar Uvicorn: {error}", file=sys.stderr)
         return 2
 
+    if lan:
+        os.environ["TOOLS_LAN"] = "1"
+    else:
+        os.environ.pop("TOOLS_LAN", None)
     config = uvicorn.Config(
         "backend.main:app",
-        host="127.0.0.1",
-        port=8765,
+        host="0.0.0.0" if lan else "127.0.0.1",
+        port=PORT,
         log_level="info",
         access_log=False,
+        timeout_graceful_shutdown=5,
     )
     server = uvicorn.Server(config)
     runtime_dir = RUNTIME
@@ -423,7 +461,7 @@ def _stop_owned_child(child: subprocess.Popen[bytes], run_id: str, message: str)
             continue
 
 
-def _supervise(run_id: str) -> int:
+def _supervise(run_id: str, lan: bool = False) -> int:
     if not valid_run_id(run_id):
         return 2
     ensure_runtime()
@@ -432,7 +470,7 @@ def _supervise(run_id: str) -> int:
     child: subprocess.Popen[bytes] | None = None
     try:
         child = subprocess.Popen(
-            [sys.executable, str(Path(__file__).resolve()), "_serve", "--run-id", run_id],
+            [sys.executable, str(Path(__file__).resolve()), "_serve", "--run-id", run_id, *(["--lan"] if lan else [])],
             cwd=str(ROOT),
             stdin=subprocess.DEVNULL,
             stdout=server_log,
@@ -493,15 +531,17 @@ def _supervise(run_id: str) -> int:
 def _parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Administra irk-tools para este directorio local.")
     subparsers = parser.add_subparsers(dest="command", required=True)
-    subparsers.add_parser("start", help="Inicia el servidor local en segundo plano.")
+    start = subparsers.add_parser("start", help="Inicia el servidor local en segundo plano.")
+    start.add_argument("--lan", action="store_true", help="Permite el acceso desde la red local.")
     subparsers.add_parser("stop", help="Solicita el apagado del servidor administrado.")
     for command in ("_supervise", "_serve"):
         internal = subparsers.add_parser(command, help=argparse.SUPPRESS)
         internal.add_argument("--run-id", required=True)
+        internal.add_argument("--lan", action="store_true")
     return parser.parse_args()
 
 
-def _run_owned(command: str, run_id: str) -> int:
+def _run_owned(command: str, run_id: str, lan: bool = False) -> int:
     if not valid_run_id(run_id):
         return 2
     role = "supervisor" if command == "_supervise" else "child"
@@ -518,17 +558,17 @@ def _run_owned(command: str, run_id: str) -> int:
             except LockHeldError:
                 return 1
         if command == "_supervise":
-            return _supervise(run_id)
-        return _run_managed_server(run_id)
+            return _supervise(run_id, lan)
+        return _run_managed_server(run_id, lan)
 
 
 def main() -> int:
     args = _parse_args()
     if args.command == "start":
-        return _start()
+        return _start(args.lan)
     if args.command == "stop":
         return _stop()
-    return _run_owned(args.command, args.run_id)
+    return _run_owned(args.command, args.run_id, args.lan)
 
 
 if __name__ == "__main__":
