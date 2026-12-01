@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 from contextlib import asynccontextmanager, suppress
+from functools import partial
 import json
 import logging
 import re
@@ -38,6 +39,9 @@ from .core.jobs import (
     ProcessingError,
     UnknownJobError,
 )
+from .library.ask import AskService
+from .library.indexer import Indexer
+from .library.ollama import OllamaClient
 from .library.store import Library, LibraryError
 from .library.router import router as library_router
 from .tools.mp4_to_mp3.service import extract_audio
@@ -87,7 +91,7 @@ _CONTENT_LENGTH_RE = re.compile(r"[0-9]+", re.ASCII)
 _IMAGE_EXTENSIONS = {".png", ".jpg", ".jpeg", ".webp"}
 _VIDEO_EXTENSIONS = {".mp4"}
 _AUDIO_EXTENSIONS = {".mp3", ".wav", ".m4a"}
-_TRANSCRIBE_EXTENSIONS = {".mp3"}
+_TRANSCRIBE_EXTENSIONS = _AUDIO_EXTENSIONS
 _LOCAL_EXTENSIONS = {
     "audio": _VIDEO_EXTENSIONS,
     "trim": _VIDEO_EXTENSIONS,
@@ -100,7 +104,7 @@ _LOCAL_EXTENSION_ERRORS = {
     "trim": "Usa un archivo con extensión MP4.",
     "compress": "Usa un archivo con extensión MP4.",
     "trim_audio": "Usa un archivo MP3, WAV o M4A.",
-    "transcribe": "Usa un archivo MP3.",
+    "transcribe": "Usa un archivo MP3, WAV o M4A.",
 }
 _PREVIEW_MEDIA_TYPES = {
     ".mp4": "video/mp4",
@@ -170,7 +174,7 @@ def _validate_uploads(tool: str, files: list[UploadFile], settings: Settings) ->
         if len(files) != 1:
             raise HTTPException(
                 status_code=422,
-                detail="Selecciona un solo archivo MP3.",
+                detail="Selecciona un solo archivo de audio.",
             )
         allowed_extensions = _TRANSCRIBE_EXTENSIONS
     else:
@@ -185,10 +189,8 @@ def _validate_uploads(tool: str, files: list[UploadFile], settings: Settings) ->
         if _extension(upload.filename) not in allowed_extensions:
             if tool == "images":
                 detail = "Usa archivos PNG, JPEG o WebP."
-            elif tool == "trim_audio":
+            elif tool in ("trim_audio", "transcribe"):
                 detail = "Usa un archivo MP3, WAV o M4A."
-            elif tool == "transcribe":
-                detail = "Usa un archivo MP3."
             else:
                 detail = "Usa un archivo con extensión MP4."
             raise HTTPException(status_code=422, detail=detail)
@@ -330,6 +332,11 @@ class UploadGuardMiddleware:
         await self.app(scope, receive, send_with_cache_policy)
 
 
+def _is_transcribing(manager: JobManager) -> bool:
+    view = manager.active_view()
+    return view is not None and view["tool"] == "transcribe"
+
+
 def create_app(settings: Settings | None = None) -> FastAPI:
     limits = settings or Settings()
     frontend_dir = Path(__file__).resolve().parents[1] / "frontend"
@@ -367,6 +374,22 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 except (LibraryError, sqlite3.Error, OSError):
                     logger.exception("No se pudo abrir la biblioteca.")
                     app.state.library = None
+                if app.state.library is not None and limits.ollama_enabled:
+                    ollama = OllamaClient(limits.ollama_url)
+                    is_transcribing = partial(_is_transcribing, manager)
+                    app.state.indexer = Indexer(
+                        app.state.library, ollama, limits.embed_model, is_transcribing
+                    )
+                    app.state.ask = AskService(
+                        app.state.library,
+                        ollama,
+                        ask_model=limits.ask_model,
+                        embed_model=limits.embed_model,
+                        is_busy=is_transcribing,
+                        skipped=app.state.indexer.failed_ids,
+                        progress=app.state.indexer.progress,
+                    )
+                    app.state.indexer.start()
                 yield
             finally:
                 if upload_cleanup is not None:
@@ -375,6 +398,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                         await upload_cleanup
                 try:
                     try:
+                        if app.state.indexer is not None:
+                            app.state.indexer.close()
                         if app.state.waveforms is not None:
                             app.state.waveforms.close()
                         if app.state.file_picker is not None:
@@ -388,6 +413,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                     app.state.file_picker = None
                     app.state.waveforms = None
                     app.state.library = None
+                    app.state.ask = None
+                    app.state.indexer = None
                     tempfile.tempdir = previous_tempdir
 
     app = FastAPI(lifespan=lifespan)
@@ -395,6 +422,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.manager = None
     app.state.uploads = None
     app.state.library = None
+    app.state.ask = None
+    app.state.indexer = None
     app.state.file_picker = None
     app.state.waveforms = None
     app.state.local_selections = LocalSelections()

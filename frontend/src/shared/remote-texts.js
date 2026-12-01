@@ -5,7 +5,7 @@ export const REMOTE_HINTS = {
   trim: VIDEO_HINT,
   compress: VIDEO_HINT,
   trim_audio: 'MP3, WAV o M4A · Hasta 5 GiB · Se sube por la red.',
-  transcribe: 'MP3 · Hasta 5 GiB · Se sube por la red.'
+  transcribe: 'MP3, WAV o M4A · Hasta 5 GiB · Se sube por la red.'
 };
 
 export const UPLOAD_WAIT_MESSAGE = 'Espera a que termine la subida.';

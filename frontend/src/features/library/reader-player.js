@@ -178,6 +178,7 @@ export function createReaderPlayer(audio) {
     mount,
     unmount,
     pause: () => audio.pause(),
+    seek: time => seek(time),
     release() {
       unmount();
       clearSource();

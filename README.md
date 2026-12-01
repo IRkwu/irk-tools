@@ -31,7 +31,7 @@ Guarda un fragmento de un archivo MP3, WAV o M4A, con el mismo formato de tiempo
 
 ### Transcribir audio
 
-Convierte un MP3 en texto con Whisper, de forma local. El texto aparece a medida que avanza el proceso, y la transcripción se puede cancelar en cualquier momento.
+Convierte un audio MP3, WAV o M4A en texto con Whisper, de forma local. WAV y M4A se convierten antes a MP3, que es el formato que guarda la biblioteca. El texto aparece a medida que avanza el proceso, y la transcripción se puede cancelar en cualquier momento.
 
 - **Modelos:** Small es el equilibrado y viene por defecto, Base es más rápido y menos preciso, y Turbo es más preciso pero usa más memoria de GPU.
 - **Idioma:** español, inglés, portugués o detección automática.
@@ -51,9 +51,24 @@ Los catálogos forman una biblioteca permanente para ordenar las transcripciones
 - **Leer y escuchar:** el lector resalta cada palabra mientras suena el audio y sigue la lectura automáticamente. Al hacer clic en una palabra o un tiempo, el audio salta a ese punto.
 - **Organizar:** las transcripciones se pueden renombrar, mover de catálogo y descargar como TXT o SRT.
 - **Eliminar:** al borrar un catálogo, sus transcripciones pasan a Sin catálogo. Al borrar una transcripción se eliminan definitivamente su texto y su audio.
-- **Preguntar:** la pestaña para consultar un catálogo ya tiene su interfaz, pero todavía no responde porque no hay una IA conectada.
+- **Preguntar:** con Ollama activado, cada catálogo tiene conversaciones donde puedes hacer preguntas puntuales sobre sus transcripciones. Las respuestas citan la transcripción y el minuto, y al tocar una cita el audio salta a ese punto. No resume el catálogo completo.
 
 La biblioteca se guarda en `datos/biblioteca`, dentro del repositorio e ignorada por git. Para usar otra ubicación, copia `.env.example` como `.env` y define `TOOLS_LIBRARY_DIR` con una ruta absoluta o con una ruta relativa dentro de `datos/` (por ejemplo, `datos/mi-biblioteca`), para que git la ignore.
+
+### Preguntar con Ollama
+
+Preguntar usa [Ollama](https://ollama.com) en este equipo y viene desactivado. Para activarlo, en `.env`:
+
+- `TOOLS_OLLAMA=1`
+- `TOOLS_ASK_MODEL` (por defecto `qwen3.5:4b`) responde las preguntas.
+- `TOOLS_EMBED_MODEL` (por defecto `qwen3-embedding:0.6b`) prepara la búsqueda.
+- `TOOLS_OLLAMA_URL` (por defecto `http://127.0.0.1:11434`).
+
+Ambos modelos deben estar instalados (`ollama pull qwen3.5:4b` y `ollama pull qwen3-embedding:0.6b`). Al arrancar, irk-tools prepara en segundo plano las transcripciones guardadas; mientras haya una transcripción con Whisper en curso, la preparación y las preguntas esperan. Las conversaciones se guardan en la biblioteca.
+
+La primera vez que se abre la biblioteca con esta versión se actualiza su formato y las versiones anteriores ya no podrán abrirla: conviene respaldar `datos/biblioteca` antes.
+
+La primera respuesta puede tardar mientras Ollama carga los modelos.
 
 ## Usar desde otro dispositivo de la red local
 

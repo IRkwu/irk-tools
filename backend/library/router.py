@@ -1,19 +1,24 @@
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import AsyncIterator, Callable
+import json
 import logging
 import sqlite3
 from typing import Annotated, Literal, TypeVar
 
+import anyio
 from fastapi import APIRouter, HTTPException, Query, Request, Response
 from fastapi.concurrency import run_in_threadpool
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, StreamingResponse
 from pydantic import BaseModel, ValidationError
+from starlette.concurrency import iterate_in_threadpool
 
 from ..core.jobs import JobManager, UnknownJobError, safe_output_name
+from .ask import AskService
 from .store import (
     EXPIRED_MESSAGE,
     INVALID_DATA_MESSAGE,
+    NOT_FOUND_MESSAGE,
     NOTHING_TO_SAVE_MESSAGE,
     OPEN_ERROR_MESSAGE,
     OPERATION_ERROR_MESSAGE,
@@ -21,7 +26,14 @@ from .store import (
     Library,
     LibraryError,
 )
-from .schemas import CatalogCreate, CatalogUpdate, TranscriptSave, TranscriptUpdate
+from .schemas import (
+    CatalogCreate,
+    CatalogUpdate,
+    ConversationUpdate,
+    QuestionCreate,
+    TranscriptSave,
+    TranscriptUpdate,
+)
 from ..tools.transcribe.service import format_srt, format_txt
 
 
@@ -58,6 +70,26 @@ async def _call(
         raise HTTPException(status_code=503, detail=OPERATION_ERROR_MESSAGE) from exc
 
 
+def _ask(request: Request) -> AskService:
+    service: AskService | None = request.app.state.ask
+    if service is None:
+        raise HTTPException(status_code=404, detail=NOT_FOUND_MESSAGE)
+    return service
+
+
+async def _call_ask(
+    request: Request, operation: Callable[..., ResultT], *args: object
+) -> ResultT:
+    service = _ask(request)
+    try:
+        return await run_in_threadpool(operation, service, *args)
+    except LibraryError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
+    except (sqlite3.Error, OSError) as exc:
+        logger.exception("Falló una operación de Preguntar.")
+        raise HTTPException(status_code=503, detail=OPERATION_ERROR_MESSAGE) from exc
+
+
 def _save_from_job(
     library: Library, manager: JobManager, payload: TranscriptSave
 ) -> tuple[dict[str, object], bool]:
@@ -87,7 +119,8 @@ def _save_from_job(
 
 @router.get("")
 async def overview(request: Request) -> dict[str, object]:
-    return await _call(request, Library.overview)
+    data = await _call(request, Library.overview)
+    return {**data, "ask_enabled": request.app.state.ask is not None}
 
 
 @router.post("/catalogs", status_code=201)
@@ -123,6 +156,9 @@ async def save_transcript(request: Request, response: Response) -> dict[str, obj
     transcript, created = await _call(request, _save_from_job, request.app.state.manager, payload)
     if not created:
         response.status_code = 200
+    indexer = request.app.state.indexer
+    if created and indexer is not None:
+        indexer.wake()
     return transcript
 
 
@@ -172,3 +208,57 @@ async def download_transcript(
         media_type=media_type,
         headers={"Content-Disposition": f'attachment; filename="{filename}"'},
     )
+
+
+@router.get("/ask/status")
+async def ask_status(request: Request, catalog: Annotated[str, Query()]) -> dict[str, object]:
+    return await _call_ask(request, AskService.status, catalog)
+
+
+@router.get("/catalogs/{catalog_id}/conversations")
+async def list_conversations(catalog_id: str, request: Request) -> dict[str, object]:
+    _ask(request)
+    return {"conversations": await _call(request, Library.list_conversations, catalog_id)}
+
+
+@router.post("/catalogs/{catalog_id}/conversations", status_code=201)
+async def create_conversation(catalog_id: str, request: Request) -> dict[str, object]:
+    _ask(request)
+    return await _call(request, Library.create_conversation, catalog_id)
+
+
+@router.get("/conversations/{conversation_id}")
+async def get_conversation(conversation_id: str, request: Request) -> dict[str, object]:
+    _ask(request)
+    return await _call(request, Library.get_conversation, conversation_id)
+
+
+@router.patch("/conversations/{conversation_id}")
+async def rename_conversation(conversation_id: str, request: Request) -> dict[str, object]:
+    _ask(request)
+    payload = await _body(request, ConversationUpdate)
+    return await _call(request, Library.rename_conversation, conversation_id, payload.title)
+
+
+@router.delete("/conversations/{conversation_id}", status_code=204)
+async def delete_conversation(conversation_id: str, request: Request) -> Response:
+    _ask(request)
+    await _call(request, Library.delete_conversation, conversation_id)
+    return Response(status_code=204)
+
+
+@router.post("/conversations/{conversation_id}/messages")
+async def ask_question(conversation_id: str, request: Request) -> StreamingResponse:
+    _ask(request)
+    payload = await _body(request, QuestionCreate)
+    run = await _call_ask(request, AskService.prepare, conversation_id, payload.question)
+
+    async def body() -> AsyncIterator[str]:
+        try:
+            async for event in iterate_in_threadpool(run.events()):
+                yield json.dumps(event, ensure_ascii=False) + "\n"
+        finally:
+            with anyio.CancelScope(shield=True):
+                await run_in_threadpool(run.stop)
+
+    return StreamingResponse(body(), media_type="application/x-ndjson")

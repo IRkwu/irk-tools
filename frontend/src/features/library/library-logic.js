@@ -6,21 +6,31 @@ export const DOCS_MAX_WIDTH = 520;
 export const DOCS_RAIL_WIDTH = 66;
 export const DOCS_KEY_STEP = 24;
 
-const MONTHS = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
-const clampDocsWidth = width => Math.round(Math.min(DOCS_MAX_WIDTH, Math.max(DOCS_MIN_WIDTH, width)));
+export const DOCS_LIMITS = { collapse: DOCS_COLLAPSE_WIDTH, min: DOCS_MIN_WIDTH, max: DOCS_MAX_WIDTH };
+export const CATALOGS_LIMITS = { collapse: 110, min: 160, max: 360 };
 
-export function resizeOutcome(width) {
-  if (width < DOCS_COLLAPSE_WIDTH) return { open: false, width: null };
-  return { open: true, width: clampDocsWidth(width) };
+const MONTHS = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
+const clampWidth = (width, limits) => Math.round(Math.min(limits.max, Math.max(limits.min, width)));
+
+export function resizeOutcome(width, limits = DOCS_LIMITS) {
+  if (width < limits.collapse) return { open: false, width: null };
+  return { open: true, width: clampWidth(width, limits) };
 }
 
-export function keyboardDocsWidth({ open, width, step }) {
-  if (!open) return step > 0 ? DOCS_MIN_WIDTH : 0;
-  return step < 0 && width <= DOCS_MIN_WIDTH ? 0 : width + step;
+export function keyboardDocsWidth({ open, width, step, limits = DOCS_LIMITS }) {
+  if (!open) return step > 0 ? limits.min : 0;
+  return step < 0 && width <= limits.min ? 0 : width + step;
+}
+
+export function moveTargets(catalogs, currentId) {
+  return [
+    ...catalogs.map(catalog => ({ id: catalog.id, name: catalog.name, current: catalog.id === currentId })),
+    { id: NO_CATALOG, name: 'Sin catálogo', current: currentId === null || currentId === NO_CATALOG }
+  ];
 }
 
 export function parseLayout(raw) {
-  const layout = { catalogsOpen: true, docsOpen: true, docsWidth: null };
+  const layout = { catalogsOpen: true, docsOpen: true, docsWidth: null, catalogsWidth: null };
   let saved;
   try {
     saved = JSON.parse(raw);
@@ -30,7 +40,8 @@ export function parseLayout(raw) {
   if (!saved || typeof saved !== 'object' || Array.isArray(saved)) return layout;
   if (typeof saved.catalogsOpen === 'boolean') layout.catalogsOpen = saved.catalogsOpen;
   if (typeof saved.docsOpen === 'boolean') layout.docsOpen = saved.docsOpen;
-  if (Number.isFinite(saved.docsWidth)) layout.docsWidth = clampDocsWidth(saved.docsWidth);
+  if (Number.isFinite(saved.docsWidth)) layout.docsWidth = clampWidth(saved.docsWidth, DOCS_LIMITS);
+  if (Number.isFinite(saved.catalogsWidth)) layout.catalogsWidth = clampWidth(saved.catalogsWidth, CATALOGS_LIMITS);
   return layout;
 }
 
