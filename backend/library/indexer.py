@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 import logging
 import threading
 from typing import Protocol
@@ -8,18 +8,37 @@ from typing import Protocol
 from .chunks import build_chunks, embed_text, pack_vector
 from .ollama import OllamaError
 from .store import Library, LibraryError
+from .summaries import (
+    SUMMARY_SCHEMA,
+    SUMMARY_VERSION,
+    SummaryFormatError,
+    build_sections,
+    combine_steps,
+    summarize_transcript,
+)
 
 logger = logging.getLogger(__name__)
 
 BATCH_SIZE = 4
 BUSY_WAIT_SECONDS = 5.0
+ANSWER_WAIT_SECONDS = 1.0
 RETRY_SECONDS = 60.0
 CLOSE_TIMEOUT_SECONDS = 10.0
 INTERNAL_FAILURE_LIMIT = 3
+INDEX_STAGE = "index"
+SUMMARY_STAGE = "summary"
 
 
 class Embedder(Protocol):
     def embed(self, model: str, texts: Sequence[str]) -> list[list[float]]: ...
+
+    def chat(
+        self, model: str, messages: Sequence[Mapping[str, str]], schema: Mapping[str, object] | None = None
+    ) -> str: ...
+
+
+class _Stopped(Exception):
+    pass
 
 
 class Indexer:
@@ -32,6 +51,9 @@ class Indexer:
         *,
         busy_wait: float = BUSY_WAIT_SECONDS,
         retry_wait: float = RETRY_SECONDS,
+        summary_model: str | None = None,
+        is_answering: Callable[[], bool] | None = None,
+        answer_wait: float = ANSWER_WAIT_SECONDS,
     ) -> None:
         self._library = library
         self._client = client
@@ -39,12 +61,16 @@ class Indexer:
         self._is_busy = is_busy
         self._busy_wait = busy_wait
         self._retry_wait = retry_wait
+        self._summary_model = summary_model
+        self._is_answering = is_answering
+        self._answer_wait = answer_wait
         self._wake = threading.Event()
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
-        self._current: str | None = None
+        self._current: tuple[str, str] | None = None
         self._failed: set[str] = set()
-        self._internal_failures: dict[str, int] = {}
+        self._summary_failed: set[str] = set()
+        self._internal_failures: dict[tuple[str, str], int] = {}
         self._failed_lock = threading.Lock()
         self._progress: dict[str, object] | None = None
         self._progress_lock = threading.Lock()
@@ -66,6 +92,10 @@ class Indexer:
         with self._failed_lock:
             return set(self._failed)
 
+    def summary_failed_ids(self) -> set[str]:
+        with self._failed_lock:
+            return set(self._summary_failed)
+
     def progress(self) -> dict[str, object] | None:
         with self._progress_lock:
             return dict(self._progress) if self._progress is not None else None
@@ -79,12 +109,20 @@ class Indexer:
             if self._progress is not None:
                 self._progress.update(changes)
 
+    def _advance(self) -> None:
+        with self._progress_lock:
+            if self._progress is not None:
+                self._progress["done"] = int(self._progress["done"]) + 1
+
+    def step(self) -> bool:
+        return self.index_next() or self.summarize_next()
+
     def index_next(self) -> bool:
         failed = self.failed_ids()
         pending = [item for item in self._library.pending_transcripts(self._model) if item not in failed]
         if not pending:
             return False
-        self._current = pending[0]
+        self._current = (INDEX_STAGE, pending[0])
         transcript = self._library.get_transcript(pending[0])
         title = str(transcript["title"])
         chunks = build_chunks(transcript["segments"])
@@ -93,6 +131,7 @@ class Indexer:
                 "transcript_id": str(transcript["id"]),
                 "catalog_id": transcript["catalog_id"],
                 "title": title,
+                "stage": INDEX_STAGE,
                 "done": 0,
                 "total": len(chunks),
                 "paused": False,
@@ -111,9 +150,53 @@ class Indexer:
             self._library.replace_chunks(str(transcript["id"]), self._model, chunks, vectors)
         finally:
             self._set_progress(None)
-        self._internal_failures.pop(pending[0], None)
+        self._internal_failures.pop((INDEX_STAGE, pending[0]), None)
         self._current = None
         return True
+
+    def summarize_next(self) -> bool:
+        if self._summary_model is None:
+            return False
+        failed = self.summary_failed_ids()
+        pending = [
+            item
+            for item in self._library.pending_summaries(self._summary_model, SUMMARY_VERSION)
+            if item not in failed
+        ]
+        if not pending:
+            return False
+        transcript_id = pending[0]
+        self._current = (SUMMARY_STAGE, transcript_id)
+        transcript = self._library.get_transcript(transcript_id)
+        sections = build_sections(transcript["segments"])
+        self._set_progress(
+            {
+                "transcript_id": str(transcript["id"]),
+                "catalog_id": transcript["catalog_id"],
+                "title": str(transcript["title"]),
+                "stage": SUMMARY_STAGE,
+                "done": 0,
+                "total": len(sections) + combine_steps(len(sections)),
+                "paused": False,
+            }
+        )
+        try:
+            summary = summarize_transcript(str(transcript["title"]), sections, self._ask_summary, self._advance)
+            self._library.save_summary(transcript_id, self._summary_model, SUMMARY_VERSION, summary)
+        except _Stopped:
+            return False
+        finally:
+            self._set_progress(None)
+        self._internal_failures.pop((SUMMARY_STAGE, transcript_id), None)
+        self._current = None
+        return True
+
+    def _ask_summary(self, messages: list[dict[str, str]]) -> str:
+        self._wait_while_busy()
+        self._wait_while_answering()
+        if self._stop.is_set():
+            raise _Stopped
+        return self._client.chat(str(self._summary_model), messages, schema=SUMMARY_SCHEMA)
 
     def _wait_while_busy(self) -> None:
         while not self._stop.is_set() and self._is_busy():
@@ -121,10 +204,16 @@ class Indexer:
             self._stop.wait(self._busy_wait)
         self._update_progress(paused=False)
 
+    def _wait_while_answering(self) -> None:
+        while self._is_answering is not None and not self._stop.is_set() and self._is_answering():
+            self._stop.wait(self._answer_wait)
+
     def _skip_current(self) -> None:
-        if self._current is not None:
-            with self._failed_lock:
-                self._failed.add(self._current)
+        if self._current is None:
+            return
+        stage, transcript_id = self._current
+        with self._failed_lock:
+            (self._summary_failed if stage == SUMMARY_STAGE else self._failed).add(transcript_id)
 
     def _record_internal_failure(self) -> None:
         if self._current is None:
@@ -142,7 +231,7 @@ class Indexer:
             if self._stop.is_set():
                 break
             try:
-                while self.index_next():
+                while self.step():
                     pass
             except LibraryError as exc:
                 if exc.status_code == 404:
@@ -155,6 +244,11 @@ class Indexer:
                 logger.warning("Indexado en pausa: %s", exc)
                 if exc.code == "internal":
                     self._record_internal_failure()
+                self._stop.wait(self._retry_wait)
+                continue
+            except SummaryFormatError:
+                logger.warning("Ollama devolvió una ficha inválida; se reintentará.")
+                self._record_internal_failure()
                 self._stop.wait(self._retry_wait)
                 continue
             except Exception:

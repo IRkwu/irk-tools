@@ -84,14 +84,23 @@ class OllamaClient:
         return data
 
     @staticmethod
-    def _chat_payload(model: str, messages: Sequence[Mapping[str, str]], stream: bool) -> dict[str, object]:
-        return {
+    def _chat_payload(
+        model: str,
+        messages: Sequence[Mapping[str, str]],
+        stream: bool,
+        schema: Mapping[str, object] | None = None,
+    ) -> dict[str, object]:
+        payload: dict[str, object] = {
             "model": model,
             "messages": [dict(message) for message in messages],
             "stream": stream,
             "think": False,
             "options": {"num_ctx": NUM_CTX},
         }
+        if schema is not None:
+            payload["format"] = dict(schema)
+            payload["options"] = {"num_ctx": NUM_CTX, "temperature": 0}
+        return payload
 
     def installed_models(self) -> set[str]:
         data = self._json("/api/tags", None, "", STATUS_TIMEOUT_SECONDS)
@@ -111,8 +120,13 @@ class OllamaClient:
         except (TypeError, ValueError) as exc:
             raise _internal() from exc
 
-    def chat(self, model: str, messages: Sequence[Mapping[str, str]]) -> str:
-        data = self._json("/api/chat", self._chat_payload(model, messages, False), model)
+    def chat(
+        self,
+        model: str,
+        messages: Sequence[Mapping[str, str]],
+        schema: Mapping[str, object] | None = None,
+    ) -> str:
+        data = self._json("/api/chat", self._chat_payload(model, messages, False, schema), model)
         message = data.get("message")
         return str(message.get("content", "")) if isinstance(message, dict) else ""
 

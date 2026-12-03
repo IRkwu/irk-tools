@@ -20,7 +20,7 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 4
 CATALOG_TONES = ("moss", "clay", "plum", "slate", "ochre")
 MAX_TITLE_LENGTH = 120
 SPACE_MARGIN_BYTES = 100 * 1024**2
@@ -138,9 +138,28 @@ PRAGMA user_version = 3;
 COMMIT;
 """
 
+MIGRATION_4 = """
+BEGIN;
+CREATE TABLE summaries (
+    transcript_id TEXT PRIMARY KEY REFERENCES transcripts(id) ON DELETE CASCADE,
+    model TEXT NOT NULL,
+    version INTEGER NOT NULL,
+    summary_json TEXT NOT NULL,
+    created_at TEXT NOT NULL
+);
+ALTER TABLE messages ADD COLUMN scope_json TEXT NOT NULL DEFAULT 'null';
+PRAGMA user_version = 4;
+COMMIT;
+"""
+
 INDEXED_CONDITION = (
     "EXISTS (SELECT 1 FROM chunks WHERE chunks.transcript_id = transcripts.id AND chunks.model = ?) "
     "AND NOT EXISTS (SELECT 1 FROM chunks WHERE chunks.transcript_id = transcripts.id AND chunks.model <> ?)"
+)
+
+SUMMARY_CONDITION = (
+    "EXISTS (SELECT 1 FROM summaries WHERE summaries.transcript_id = transcripts.id "
+    "AND summaries.model = ? AND summaries.version = ?)"
 )
 
 TRANSCRIPT_COLUMNS = (
@@ -190,6 +209,7 @@ def _message(row: sqlite3.Row) -> dict[str, object]:
         "text": row["text"],
         "sources": json.loads(row["sources_json"]),
         "stopped": bool(row["stopped"]),
+        "scope": json.loads(row["scope_json"]),
         "created_at": row["created_at"],
     }
 
@@ -226,6 +246,9 @@ class Library:
                 version = 2
             if version == 2:
                 connection.executescript(MIGRATION_3)
+                version = 3
+            if version == 3:
+                connection.executescript(MIGRATION_4)
             elif version != SCHEMA_VERSION:
                 raise LibraryError(503, OPEN_ERROR_MESSAGE)
 
@@ -697,6 +720,71 @@ class Library:
             ).fetchall()
         return [(row["start_s"], row["text"]) for row in rows]
 
+    def pending_summaries(self, model: str, version: int) -> list[str]:
+        with self._connection() as connection:
+            rows = connection.execute(
+                f"SELECT id FROM transcripts WHERE word_count > 0 AND NOT ({SUMMARY_CONDITION}) "
+                "ORDER BY created_at, rowid",
+                (model, version),
+            ).fetchall()
+        return [row["id"] for row in rows]
+
+    def save_summary(self, transcript_id: str, model: str, version: int, summary: Mapping[str, object]) -> None:
+        with self._write_lock, self._connection() as connection:
+            self._transcript_row(connection, transcript_id)
+            connection.execute(
+                "INSERT INTO summaries (transcript_id, model, version, summary_json, created_at) "
+                "VALUES (?, ?, ?, ?, ?) ON CONFLICT(transcript_id) DO UPDATE SET "
+                "model = excluded.model, version = excluded.version, "
+                "summary_json = excluded.summary_json, created_at = excluded.created_at",
+                (transcript_id, model, version, json.dumps(dict(summary), ensure_ascii=False), _now()),
+            )
+
+    def summary_counts(self, model: str, version: int, catalog_id: str) -> dict[str, int]:
+        with self._connection() as connection:
+            self._require_catalog(connection, catalog_id)
+            row = connection.execute(
+                f"SELECT COUNT(*) AS total, COALESCE(SUM({SUMMARY_CONDITION}), 0) AS ready "
+                "FROM transcripts WHERE catalog_id = ? AND word_count > 0",
+                (model, version, catalog_id),
+            ).fetchone()
+        return {"ready": row["ready"], "pending": row["total"] - row["ready"]}
+
+    def count_summary_pending_among(
+        self, model: str, version: int, catalog_id: str, ids: Iterable[str]
+    ) -> int:
+        selected = list(ids)
+        if not selected:
+            return 0
+        marks = ", ".join("?" for _item in selected)
+        with self._connection() as connection:
+            row = connection.execute(
+                f"SELECT COUNT(*) AS total FROM transcripts WHERE catalog_id = ? AND word_count > 0 "
+                f"AND id IN ({marks}) AND NOT ({SUMMARY_CONDITION})",
+                (catalog_id, *selected, model, version),
+            ).fetchone()
+        return row["total"]
+
+    def catalog_summaries(self, catalog_id: str, model: str, version: int) -> list[dict[str, object]]:
+        with self._connection() as connection:
+            rows = connection.execute(
+                "SELECT transcripts.id, transcripts.title, transcripts.duration_seconds, summaries.summary_json "
+                "FROM transcripts JOIN summaries ON summaries.transcript_id = transcripts.id "
+                "WHERE transcripts.catalog_id = ? AND transcripts.word_count > 0 "
+                "AND summaries.model = ? AND summaries.version = ? "
+                "ORDER BY transcripts.sort_order, transcripts.created_at DESC, transcripts.rowid DESC",
+                (catalog_id, model, version),
+            ).fetchall()
+        return [
+            {
+                "transcript_id": row["id"],
+                "title": row["title"],
+                "duration_seconds": row["duration_seconds"],
+                "summary": json.loads(row["summary_json"]),
+            }
+            for row in rows
+        ]
+
     @staticmethod
     def _conversation_summary(connection: sqlite3.Connection, conversation_id: str) -> dict[str, object]:
         row = connection.execute(
@@ -754,7 +842,7 @@ class Library:
             if row is None:
                 raise LibraryError(404, NOT_FOUND_MESSAGE)
             messages = connection.execute(
-                "SELECT role, text, sources_json, stopped, created_at FROM messages "
+                "SELECT role, text, sources_json, stopped, scope_json, created_at FROM messages "
                 "WHERE conversation_id = ? ORDER BY position",
                 (conversation_id,),
             ).fetchall()
@@ -782,9 +870,11 @@ class Library:
         answer: str,
         sources: Sequence[Mapping[str, object]],
         stopped: bool,
+        scope: Mapping[str, object] | None = None,
     ) -> dict[str, object]:
         now = _now()
         saved_sources = [dict(source) for source in sources]
+        saved_scope = dict(scope) if scope else None
         with self._write_lock, self._connection() as connection:
             row = connection.execute(
                 "SELECT title FROM conversations WHERE id = ?", (conversation_id,)
@@ -796,10 +886,11 @@ class Library:
                 (conversation_id,),
             ).fetchone()[0]
             connection.executemany(
-                "INSERT INTO messages (conversation_id, position, role, text, sources_json, stopped, created_at) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?)",
+                "INSERT INTO messages "
+                "(conversation_id, position, role, text, sources_json, stopped, scope_json, created_at) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
                 [
-                    (conversation_id, position, "user", question, "[]", 0, now),
+                    (conversation_id, position, "user", question, "[]", 0, "null", now),
                     (
                         conversation_id,
                         position + 1,
@@ -807,6 +898,7 @@ class Library:
                         answer,
                         json.dumps(saved_sources, ensure_ascii=False),
                         int(stopped),
+                        json.dumps(saved_scope),
                         now,
                     ),
                 ],
@@ -823,5 +915,6 @@ class Library:
             "text": answer,
             "sources": saved_sources,
             "stopped": stopped,
+            "scope": saved_scope,
             "created_at": now,
         }

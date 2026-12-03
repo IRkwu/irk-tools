@@ -39,7 +39,7 @@ from .core.jobs import (
     ProcessingError,
     UnknownJobError,
 )
-from .library.ask import AskService
+from .library.ask import Activity, AskService
 from .library.indexer import Indexer
 from .library.ollama import OllamaClient
 from .library.store import Library, LibraryError
@@ -377,8 +377,14 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 if app.state.library is not None and limits.ollama_enabled:
                     ollama = OllamaClient(limits.ollama_url)
                     is_transcribing = partial(_is_transcribing, manager)
+                    activity = Activity()
                     app.state.indexer = Indexer(
-                        app.state.library, ollama, limits.embed_model, is_transcribing
+                        app.state.library,
+                        ollama,
+                        limits.embed_model,
+                        is_transcribing,
+                        summary_model=limits.ask_model,
+                        is_answering=activity.active,
                     )
                     app.state.ask = AskService(
                         app.state.library,
@@ -388,6 +394,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                         is_busy=is_transcribing,
                         skipped=app.state.indexer.failed_ids,
                         progress=app.state.indexer.progress,
+                        summary_skipped=app.state.indexer.summary_failed_ids,
+                        activity=activity,
                     )
                     app.state.indexer.start()
                 yield

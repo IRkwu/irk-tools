@@ -2,7 +2,7 @@ import { clock } from '../../shared/time.js';
 import { plural, shortDate } from './library-logic.js';
 
 export const NEW_CONVERSATION_TITLE = 'Conversación nueva';
-export const ASK_SUGGESTIONS = ['¿Qué se dijo sobre la entrega?', '¿En qué transcripción se habla de…?', '¿Qué decisiones se tomaron?'];
+export const ASK_SUGGESTIONS = ['Resume el catálogo', '¿Qué temas se repiten?', '¿Qué decisiones se tomaron?', '¿Qué se dijo sobre la entrega?'];
 const CITATION = /\[(\d+)\]/g;
 const CLOCK = String.raw`\d{1,2}:\d{2}(?::\d{2})?`;
 const MARK = new RegExp(String.raw`\[(\d+)\]|\((${CLOCK}(?:,\s*${CLOCK})*)\)`, 'g');
@@ -105,7 +105,11 @@ export function askStatus(status) {
     return { tone: 'idle', model: null, text: `Preparando ${plural(status.pending, 'transcripción', 'transcripciones')}… ${rest}` };
   }
   if (!status.ready) return { tone: 'idle', model: null, text: 'Este catálogo todavía no tiene transcripciones.' };
-  return { tone: 'on', model: status.model, text: ` · ${plural(status.ready, 'transcripción lista', 'transcripciones listas')}` };
+  const summaries = status.summaries;
+  const failed = summaries?.failed ?? 0;
+  const progress = summaries?.pending ? ` · resúmenes ${summaries.ready} de ${summaries.ready + summaries.pending + failed}` : '';
+  const broken = failed ? ` · ${failed === 1 ? '1 resumen falló' : `${failed} resúmenes fallaron`}` : '';
+  return { tone: 'on', model: status.model, text: ` · ${plural(status.ready, 'transcripción lista', 'transcripciones listas')}${progress}${broken}` };
 }
 
 export function remainingText(seconds) {
@@ -124,15 +128,45 @@ export function estimateSeconds(first, now) {
 
 export function askProgress(status, seconds) {
   if (!status?.progress || askStatus(status).tone === 'off') return null;
-  const { percent, title, paused } = status.progress;
+  const { percent, title, paused, stage } = status.progress;
   if (paused) {
     return { percent, paused: true, text: 'En pausa mientras se transcribe un audio.', detail: 'Sigue cuando termine la transcripción.' };
   }
-  const detail = status.pending > 1 ? `${title} · luego ${status.pending - 1} más` : remainingText(seconds);
-  return { percent, paused: false, text: askStatus(status).text, detail };
+  const summarizing = stage === 'summary';
+  const pending = summarizing ? status.summaries?.pending ?? 1 : status.pending;
+  const text = summarizing
+    ? `Resumiendo ${plural(pending, 'transcripción', 'transcripciones')} para preguntas generales…`
+    : askStatus(status).text;
+  const detail = pending > 1 ? `${title} · luego ${pending - 1} más` : remainingText(seconds);
+  return { percent, paused: false, text, detail };
 }
 
 export function askScope(total, catalogName) {
   const target = total === 1 ? 'la transcripción' : `las ${total.toLocaleString('es-CL')} transcripciones`;
-  return `Busca en ${target} de ${catalogName}. No resume el catálogo completo.`;
+  return `Busca en ${target} de ${catalogName}. Las preguntas generales usan un resumen de cada una.`;
+}
+
+export function scopeNote(scope) {
+  if (!scope) return null;
+  const failed = scope.failed ?? 0;
+  const pending = scope.total - scope.used - failed;
+  if (pending <= 0 && failed <= 0) return `Con todo el catálogo · ${plural(scope.total, 'transcripción', 'transcripciones')}`;
+  const head = `Con ${scope.used} de ${scope.total} transcripciones`;
+  if (failed <= 0) {
+    const others = pending === 1 ? 'la otra aún se está preparando' : `las otras ${pending} aún se están preparando`;
+    return `${head} · ${others}.`;
+  }
+  const lost = failed === 1 ? '1 no se pudo resumir' : `${failed} no se pudieron resumir`;
+  if (pending <= 0) return `${head} · ${lost}.`;
+  const waiting = pending === 1 ? '1 aún se está preparando' : `${pending} aún se están preparando`;
+  return `${head} · ${waiting} y ${lost}.`;
+}
+
+export function pendingText(pending, catalogName) {
+  if (pending.stage) return `${pending.stage}…`;
+  if (pending.scope) {
+    const target = pending.scope.used === 1 ? 'la transcripción' : `las ${pending.scope.used.toLocaleString('es-CL')} transcripciones`;
+    return `Leyendo ${target} de ${catalogName}…`;
+  }
+  return `Buscando en ${catalogName}…`;
 }
