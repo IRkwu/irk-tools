@@ -16,6 +16,8 @@ export const fetchLibrary = () => requestJSON(BASE, { method: 'GET' });
 export const createCatalog = (name, icon) => sendJSON(`${BASE}/catalogs`, 'POST', { name, icon });
 export const updateCatalog = (id, changes) => sendJSON(`${BASE}/catalogs/${encoded(id)}`, 'PATCH', changes);
 export const deleteCatalog = id => requestJSON(`${BASE}/catalogs/${encoded(id)}`, { method: 'DELETE' });
+export const reorderCatalogs = ids => sendJSON(`${BASE}/catalogs/order`, 'PUT', { ids });
+export const reorderTranscripts = (catalog, ids) => sendJSON(`${BASE}/transcripts/order`, 'PUT', { catalog, ids });
 
 export function listTranscripts(catalog, query) {
   const parameters = new URLSearchParams({ catalog, q: query });

@@ -71,3 +71,16 @@ class QuestionCreate(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
 
     question: str = Field(min_length=1, max_length=2000)
+
+
+class CatalogOrder(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    ids: list[str] = Field(max_length=1000)
+
+
+class TranscriptOrder(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    catalog: str = Field(min_length=1, max_length=64)
+    ids: list[str] = Field(max_length=10000)

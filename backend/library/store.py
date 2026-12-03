@@ -20,7 +20,7 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 CATALOG_TONES = ("moss", "clay", "plum", "slate", "ochre")
 MAX_TITLE_LENGTH = 120
 SPACE_MARGIN_BYTES = 100 * 1024**2
@@ -119,6 +119,25 @@ PRAGMA user_version = 2;
 COMMIT;
 """
 
+MIGRATION_3 = """
+BEGIN;
+ALTER TABLE catalogs ADD COLUMN sort_order INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE transcripts ADD COLUMN sort_order INTEGER NOT NULL DEFAULT 0;
+UPDATE catalogs SET sort_order = (
+    SELECT COUNT(*) FROM catalogs AS other
+    WHERE other.created_at < catalogs.created_at
+       OR (other.created_at = catalogs.created_at AND other.rowid < catalogs.rowid)
+);
+UPDATE transcripts SET sort_order = (
+    SELECT COUNT(*) FROM transcripts AS other
+    WHERE other.catalog_id IS transcripts.catalog_id
+      AND (other.created_at > transcripts.created_at
+           OR (other.created_at = transcripts.created_at AND other.rowid > transcripts.rowid))
+);
+PRAGMA user_version = 3;
+COMMIT;
+"""
+
 INDEXED_CONDITION = (
     "EXISTS (SELECT 1 FROM chunks WHERE chunks.transcript_id = transcripts.id AND chunks.model = ?) "
     "AND NOT EXISTS (SELECT 1 FROM chunks WHERE chunks.transcript_id = transcripts.id AND chunks.model <> ?)"
@@ -151,6 +170,11 @@ def _now() -> str:
 
 def _title_from(source_name: str) -> str:
     return Path(source_name).stem[:MAX_TITLE_LENGTH].strip() or FALLBACK_TITLE
+
+
+def _require_same_ids(ids: Sequence[str], current: set[str]) -> None:
+    if len(ids) != len(set(ids)) or set(ids) != current:
+        raise LibraryError(422, INVALID_DATA_MESSAGE)
 
 
 def _conversation_title(question: str) -> str:
@@ -199,6 +223,9 @@ class Library:
                 version = 1
             if version == 1:
                 connection.executescript(MIGRATION_2)
+                version = 2
+            if version == 2:
+                connection.executescript(MIGRATION_3)
             elif version != SCHEMA_VERSION:
                 raise LibraryError(503, OPEN_ERROR_MESSAGE)
 
@@ -271,7 +298,7 @@ class Library:
                 FROM catalogs
                 LEFT JOIN transcripts ON transcripts.catalog_id = catalogs.id
                 GROUP BY catalogs.id
-                ORDER BY catalogs.created_at, catalogs.rowid
+                ORDER BY catalogs.sort_order, catalogs.created_at, catalogs.rowid
                 """
             ).fetchall()
             uncategorized = connection.execute(
@@ -294,8 +321,8 @@ class Library:
             tone = CATALOG_TONES[count % len(CATALOG_TONES)]
             try:
                 connection.execute(
-                    "INSERT INTO catalogs (id, name, name_key, icon, tone, created_at) "
-                    "VALUES (?, ?, ?, ?, ?, ?)",
+                    "INSERT INTO catalogs (id, name, name_key, icon, tone, created_at, sort_order) "
+                    "VALUES (?, ?, ?, ?, ?, ?, (SELECT COALESCE(MAX(sort_order), -1) + 1 FROM catalogs))",
                     (catalog_id, name, normalize_text(name), icon, tone, _now()),
                 )
             except sqlite3.IntegrityError as exc:
@@ -321,9 +348,29 @@ class Library:
 
     def delete_catalog(self, catalog_id: str) -> None:
         with self._write_lock, self._connection() as connection:
+            highest = connection.execute(
+                "SELECT MAX(sort_order) FROM transcripts WHERE catalog_id = ?", (catalog_id,)
+            ).fetchone()[0]
+            if highest is not None:
+                lowest = connection.execute(
+                    "SELECT COALESCE(MIN(sort_order), 0) FROM transcripts WHERE catalog_id IS NULL"
+                ).fetchone()[0]
+                connection.execute(
+                    "UPDATE transcripts SET sort_order = sort_order + ? WHERE catalog_id = ?",
+                    (min(lowest, 0) - highest - 1, catalog_id),
+                )
             deleted = connection.execute("DELETE FROM catalogs WHERE id = ?", (catalog_id,))
             if deleted.rowcount == 0:
                 raise LibraryError(404, NOT_FOUND_MESSAGE)
+
+    def reorder_catalogs(self, ids: Sequence[str]) -> None:
+        with self._write_lock, self._connection() as connection:
+            current = {row[0] for row in connection.execute("SELECT id FROM catalogs")}
+            _require_same_ids(ids, current)
+            connection.executemany(
+                "UPDATE catalogs SET sort_order = ? WHERE id = ?",
+                [(index, catalog_id) for index, catalog_id in enumerate(ids)],
+            )
 
     def list_transcripts(self, catalog: str, query: str = "") -> list[dict[str, object]]:
         catalog_id = None if catalog == "none" else catalog
@@ -334,11 +381,27 @@ class Library:
                 f"""
                 SELECT {TRANSCRIPT_COLUMNS} FROM transcripts
                 WHERE catalog_id IS ? AND (? = '' OR instr(search_text, ?) > 0)
-                ORDER BY created_at DESC, rowid DESC
+                ORDER BY sort_order, created_at DESC, rowid DESC
                 """,
                 (catalog_id, needle, needle),
             ).fetchall()
         return [dict(row) for row in rows]
+
+    def reorder_transcripts(self, catalog: str, ids: Sequence[str]) -> None:
+        catalog_id = None if catalog == "none" else catalog
+        with self._write_lock, self._connection() as connection:
+            self._require_catalog(connection, catalog_id)
+            current = {
+                row[0]
+                for row in connection.execute(
+                    "SELECT id FROM transcripts WHERE catalog_id IS ?", (catalog_id,)
+                )
+            }
+            _require_same_ids(ids, current)
+            connection.executemany(
+                "UPDATE transcripts SET sort_order = ? WHERE id = ?",
+                [(index, transcript_id) for index, transcript_id in enumerate(ids)],
+            )
 
     def find_by_job(self, job_id: str) -> dict[str, object] | None:
         with self._connection() as connection:
@@ -420,8 +483,11 @@ class Library:
                 """
                 INSERT INTO transcripts (
                     id, catalog_id, job_id, title, source_name, language, model, device,
-                    duration_seconds, word_count, audio_bytes, search_text, created_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    duration_seconds, word_count, audio_bytes, search_text, created_at, sort_order
+                ) VALUES (
+                    ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
+                    (SELECT COALESCE(MIN(sort_order), 0) - 1 FROM transcripts WHERE catalog_id IS ?)
+                )
                 """,
                 (
                     transcript_id,
@@ -437,6 +503,7 @@ class Library:
                     audio_bytes,
                     search_text,
                     _now(),
+                    catalog_id,
                 ),
             )
             connection.executemany(
@@ -496,8 +563,10 @@ class Library:
             if move:
                 self._require_catalog(connection, catalog_id)
                 connection.execute(
-                    "UPDATE transcripts SET catalog_id = ? WHERE id = ?",
-                    (catalog_id, transcript_id),
+                    "UPDATE transcripts SET catalog_id = ?, sort_order = "
+                    "(SELECT COALESCE(MIN(sort_order), 0) - 1 FROM transcripts WHERE catalog_id IS ?) "
+                    "WHERE id = ? AND catalog_id IS NOT ?",
+                    (catalog_id, catalog_id, transcript_id, catalog_id),
                 )
             if title is not None:
                 texts = [

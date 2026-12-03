@@ -28,9 +28,11 @@ from .store import (
 )
 from .schemas import (
     CatalogCreate,
+    CatalogOrder,
     CatalogUpdate,
     ConversationUpdate,
     QuestionCreate,
+    TranscriptOrder,
     TranscriptSave,
     TranscriptUpdate,
 )
@@ -143,11 +145,25 @@ async def delete_catalog(catalog_id: str, request: Request) -> Response:
     return Response(status_code=204)
 
 
+@router.put("/catalogs/order", status_code=204)
+async def reorder_catalogs(request: Request) -> Response:
+    payload = await _body(request, CatalogOrder)
+    await _call(request, Library.reorder_catalogs, payload.ids)
+    return Response(status_code=204)
+
+
 @router.get("/transcripts")
 async def list_transcripts(
     request: Request, catalog: Annotated[str, Query()], q: Annotated[str, Query()] = ""
 ) -> dict[str, object]:
     return {"transcripts": await _call(request, Library.list_transcripts, catalog, q)}
+
+
+@router.put("/transcripts/order", status_code=204)
+async def reorder_transcripts(request: Request) -> Response:
+    payload = await _body(request, TranscriptOrder)
+    await _call(request, Library.reorder_transcripts, payload.catalog, payload.ids)
+    return Response(status_code=204)
 
 
 @router.post("/transcripts", status_code=201)
