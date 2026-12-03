@@ -12,12 +12,15 @@ import {
   NO_CATALOG,
   docMeta,
   keyboardDocsWidth,
+  moveItem,
   moveTargets,
   parseLayout,
   plural,
-  resizeOutcome
+  resizeOutcome,
+  targetIndex
 } from './library-logic.js';
 import { createReaderPlayer } from './reader-player.js';
+import { createReorderDrag } from './library-reorder.js';
 import { clock } from '../../shared/time.js';
 
 const LAYOUT_KEY = 'tools-library-layout';
@@ -50,6 +53,7 @@ export function createLibraryView({ root, audio, dialog, menu, iconPopover }) {
     renaming: false,
     renameError: '',
     rowRename: null,
+    reordering: null,
     askEnabled: false,
     layout: readLayout()
   };
@@ -162,7 +166,40 @@ export function createLibraryView({ root, audio, dialog, menu, iconPopover }) {
     title: `${open ? 'Plegar' : 'Desplegar'} ${label}`
   }, icon(open ? 'collapse' : 'expand'));
 
+  const reorderToggle = (kind, label, disabled = false) => {
+    const active = state.reordering === kind;
+    return el('button', {
+      class: active ? 'primary-button reorder-toggle is-active' : 'column-add reorder-toggle',
+      id: `library-reorder-${kind}`,
+      type: 'button',
+      'data-action': 'toggle-reorder',
+      'data-kind': kind,
+      'aria-pressed': String(active),
+      'aria-label': active ? false : label,
+      title: active ? 'Listo' : label,
+      disabled: disabled && !active
+    }, active ? 'Listo' : icon('reorder'));
+  };
+
+  const reorderHandle = (kind, id, name) => el('button', {
+    class: 'reorder-handle',
+    id: `library-handle-${kind}-${id}`,
+    type: 'button',
+    'data-kind': kind,
+    'data-id': id,
+    'aria-label': `Mover ${name}`,
+    title: `Mover ${name}`
+  }, icon('grip'));
+
   function catalogRow(catalog) {
+    if (state.reordering === 'catalog') {
+      const movable = catalog.id !== NO_CATALOG;
+      return el('div', { class: 'catalog-row' },
+        el('div', {
+          class: `catalog-link is-reorder-row${movable ? '' : ' is-fixed'}`,
+          'data-reorder-id': movable ? catalog.id : false
+        }, catalogIcon(catalog), el('span', {}, catalog.name), movable ? reorderHandle('catalog', catalog.id, catalog.name) : el('b', {}, String(catalogCount(catalog.id)))));
+    }
     const selected = state.catalogId === catalog.id;
     const link = el('button', {
       class: `catalog-link${selected ? ' is-selected' : ''}`,
@@ -170,7 +207,8 @@ export function createLibraryView({ root, audio, dialog, menu, iconPopover }) {
       type: 'button',
       'data-action': 'open-catalog',
       'data-id': catalog.id,
-      'aria-current': selected ? 'true' : false
+      'aria-current': selected ? 'true' : false,
+      ...(catalog.id === NO_CATALOG ? {} : { 'data-reorder-id': catalog.id })
     }, catalogIcon(catalog), el('span', {}, catalog.name), el('b', {}, String(catalogCount(catalog.id))));
     return el('div', { class: 'catalog-row' }, link);
   }
@@ -226,15 +264,16 @@ export function createLibraryView({ root, audio, dialog, menu, iconPopover }) {
   }
 
   function renderCatalogs() {
+    catalogsColumn.classList.toggle('is-reordering', state.reordering === 'catalog');
     catalogsColumn.replaceChildren(
       el('div', { class: 'col-full' },
         el('div', { class: 'column-title' },
           el('span', {}, 'Catálogos'),
           el('span', { class: 'column-actions' },
-            el('button', { class: 'column-add', id: 'library-new-catalog', type: 'button', 'data-action': 'new-catalog', 'aria-label': 'Nuevo catálogo', title: 'Nuevo catálogo' }, icon('plus')),
-            columnToggle('catalogs', true, 'catálogos'))),
+            reorderToggle('catalog', 'Reordenar catálogos', state.catalogs.length < 2),
+            el('button', { class: 'column-add', id: 'library-new-catalog', type: 'button', 'data-action': 'new-catalog', 'aria-label': 'Nuevo catálogo', title: 'Nuevo catálogo', disabled: state.reordering === 'catalog' }, icon('plus')))),
         libraryIsEmpty() ? null : catalogForm(),
-        el('nav', { class: 'catalog-nav', 'aria-label': 'Catálogos' },
+        el('nav', { class: 'catalog-nav', 'aria-label': 'Catálogos', 'data-reorder-list': 'catalog' },
           state.catalogs.map(catalogRow),
           el('div', { class: 'catalog-nav-divider' }),
           catalogRow(NONE_CATALOG))),
@@ -256,6 +295,12 @@ export function createLibraryView({ root, audio, dialog, menu, iconPopover }) {
         editing.error ? el('p', { class: 'library-form-error', role: 'alert' }, editing.error) : null,
         el('span', { class: 'doc-meta' }, docMeta(doc)));
     }
+    if (state.reordering === 'doc') {
+      return el('div', { class: 'doc-row is-reorder-row', 'data-reorder-id': doc.id },
+        el('span', { class: 'doc-title' }, doc.title),
+        el('span', { class: 'doc-meta' }, docMeta(doc)),
+        reorderHandle('doc', doc.id, doc.title));
+    }
     return el('button', {
       class: `doc-row${state.docId === doc.id ? ' is-selected' : ''}`,
       id: `library-doc-${doc.id}`,
@@ -267,7 +312,7 @@ export function createLibraryView({ root, audio, dialog, menu, iconPopover }) {
 
   function docList() {
     if (state.docs.length) {
-      return el('div', { class: 'doc-list' }, state.docs.map(docRow));
+      return el('div', { class: 'doc-list', 'data-reorder-list': 'doc' }, state.docs.map(docRow));
     }
     if (state.query.trim()) return el('div', { class: 'doc-list' }, el('p', { class: 'doc-meta' }, 'No hay coincidencias.'));
     return el('div', { class: 'doc-list' }, el('div', { class: 'empty-note' }, el('strong', {}, 'Catálogo vacío'), 'Guarda aquí una transcripción desde Transcribir audio.'));
@@ -284,15 +329,17 @@ export function createLibraryView({ root, audio, dialog, menu, iconPopover }) {
 
   function fillDocsColumn() {
     const catalog = currentCatalog() ?? NONE_CATALOG;
+    docsColumn.classList.toggle('is-reordering', state.reordering === 'doc');
     docsColumn.replaceChildren(
       el('div', { class: 'col-full' },
         el('button', { class: 'back-button pane-back', type: 'button', 'data-action': 'pane', 'data-value': 'catalogs' }, icon('back'), 'Catálogos'),
         el('div', { class: 'column-title' },
           el('span', { class: 'column-name' }, catalog.name),
-          el('span', { class: 'column-actions' }, el('span', {}, String(catalogCount(catalog.id))), columnToggle('docs', true, 'transcripciones'))),
+          el('span', { class: 'column-actions' },
+            reorderToggle('doc', 'Reordenar transcripciones', state.docs.length < 2 || Boolean(state.query.trim())))),
         el('div', { class: 'search-box' },
           icon('search'),
-          el('input', { id: 'library-search', type: 'search', placeholder: `Buscar en ${catalog.name}`, 'aria-label': `Buscar en ${catalog.name}`, value: state.query })),
+          el('input', { id: 'library-search', type: 'search', placeholder: `Buscar en ${catalog.name}`, 'aria-label': `Buscar en ${catalog.name}`, value: state.query, disabled: state.reordering === 'doc' })),
         docList()),
       el('div', { class: 'col-rail' },
         columnToggle('docs', false, 'transcripciones'),
@@ -471,8 +518,12 @@ export function createLibraryView({ root, audio, dialog, menu, iconPopover }) {
     state.catalogForm = null;
     state.renaming = false;
     state.rowRename = null;
+    const wasReordering = state.reordering;
+    state.reordering = null;
+    reorderDrag.cancel();
     applyLayout();
     keepFocus(renderCatalogs);
+    if (wasReordering) renderDocs();
   }
 
   function toggleColumn(column) {
@@ -589,6 +640,51 @@ export function createLibraryView({ root, audio, dialog, menu, iconPopover }) {
     pendingSeek = null;
     await reload();
     if (state.doc?.id === id) renderDetail();
+  }
+
+  async function reorderCatalogs(from, to) {
+    if (from === to || from < 0 || to < 0 || from >= state.catalogs.length || to >= state.catalogs.length) return;
+    state.catalogs = moveItem(state.catalogs, from, to);
+    keepFocus(renderCatalogs);
+    const ids = state.catalogs.map(catalog => catalog.id);
+    await queueReorder('catalog', () => api.reorderCatalogs(ids));
+  }
+
+  async function reorderDocs(from, to) {
+    if (from === to || from < 0 || to < 0 || from >= state.docs.length || to >= state.docs.length || state.query.trim()) return;
+    const catalogId = state.catalogId;
+    state.docs = moveItem(state.docs, from, to);
+    keepFocus(renderDocs);
+    const ids = state.docs.map(doc => doc.id);
+    await queueReorder(`doc:${catalogId}`, () => api.reorderTranscripts(catalogId, ids));
+  }
+
+  const reorderQueues = new Map();
+
+  function queueReorder(key, send) {
+    const queue = reorderQueues.get(key) ?? { pending: null, running: null };
+    reorderQueues.set(key, queue);
+    queue.pending = send;
+    queue.running ??= drainReorderQueue(key, queue);
+    return queue.running;
+  }
+
+  async function drainReorderQueue(key, queue) {
+    let failure = null;
+    while (queue.pending) {
+      const send = queue.pending;
+      queue.pending = null;
+      try {
+        await send();
+      } catch (error) {
+        failure ??= error;
+      }
+    }
+    queue.running = null;
+    reorderQueues.delete(key);
+    if (!failure) return;
+    await reload();
+    throw failure;
   }
 
   const docMenuItems = [
@@ -797,6 +893,15 @@ export function createLibraryView({ root, audio, dialog, menu, iconPopover }) {
 
   const actions = {
     'toggle-column': button => toggleColumn(button.dataset.column),
+    'toggle-reorder': button => {
+      const kind = button.dataset.kind;
+      state.reordering = state.reordering === kind ? null : kind;
+      state.rowRename = null;
+      reorderDrag.cancel();
+      if (menu.matches(':popover-open')) menu.hidePopover();
+      renderAll();
+      document.getElementById(`library-reorder-${kind}`)?.focus();
+    },
     'new-catalog': () => {
       state.layout.catalogsOpen = true;
       state.pane = 'catalogs';
@@ -909,6 +1014,7 @@ export function createLibraryView({ root, audio, dialog, menu, iconPopover }) {
   let press = null;
 
   const menuEntry = node => {
+    if (state.reordering) return null;
     const row = node.closest('button.doc-row');
     if (row) return { element: row, open: openDocMenu };
     const link = node.closest('.catalog-link');
@@ -922,48 +1028,98 @@ export function createLibraryView({ root, audio, dialog, menu, iconPopover }) {
     event.preventDefault();
     entry.open(entry.element);
   });
+  const reorderDrag = createReorderDrag({
+    root,
+    onDrop: (kind, from, to) => run(async () => {
+      if (kind === 'catalog') await reorderCatalogs(from, to);
+      else await reorderDocs(from, to);
+      const moved = (kind === 'catalog' ? state.catalogs : state.docs)[to];
+      document.getElementById(`library-handle-${kind}-${moved?.id}`)?.focus({ preventScroll: true });
+    })
+  });
   const DOC_DRAG_TYPE = 'application/x-irk-transcript';
+  const CATALOG_DRAG_TYPE = 'application/x-irk-catalog';
+  let dragging = null;
   const dropTarget = event => (event.dataTransfer?.types.includes(DOC_DRAG_TYPE)
     ? event.target.closest?.('.catalog-link:not([aria-current="true"]), .rail-button[data-action="open-catalog"]:not(.is-selected)')
     : null);
-  const clearDropTargets = () => root.querySelectorAll('.is-drop-target').forEach(node => node.classList.remove('is-drop-target'));
+  const clearDropTargets = () => root.querySelectorAll('.is-drop-target, .is-drop-before, .is-drop-after')
+    .forEach(node => node.classList.remove('is-drop-target', 'is-drop-before', 'is-drop-after'));
+  function reorderSlot(event) {
+    if (!dragging) return null;
+    if (dragging.kind === 'doc' && (state.query.trim() || state.catalogId !== dragging.catalogId)) return null;
+    const row = event.target.closest?.(dragging.kind === 'catalog' ? '.catalog-link[data-reorder-id]' : 'button.doc-row');
+    if (!row) return null;
+    const list = dragging.kind === 'catalog' ? state.catalogs : state.docs;
+    const index = list.findIndex(item => item.id === (row.dataset.reorderId ?? row.dataset.id));
+    const from = list.findIndex(item => item.id === dragging.id);
+    if (index === -1 || from === -1) return null;
+    const rect = row.getBoundingClientRect();
+    const after = event.clientY >= rect.top + rect.height / 2;
+    return { row, after, from, slot: index + (after ? 1 : 0) };
+  }
   root.addEventListener('dragstart', event => {
+    if (state.reordering) return;
     const row = event.target.closest?.('button.doc-row');
-    if (!row) return;
-    event.dataTransfer.setData(DOC_DRAG_TYPE, row.dataset.id);
+    const link = event.target.closest?.('.catalog-link[data-reorder-id]');
+    if (row) {
+      dragging = { kind: 'doc', id: row.dataset.id, catalogId: state.catalogId };
+      event.dataTransfer.setData(DOC_DRAG_TYPE, row.dataset.id);
+      explorer.classList.add('is-dragging-doc');
+    } else if (link) {
+      dragging = { kind: 'catalog', id: link.dataset.id };
+      event.dataTransfer.setData(CATALOG_DRAG_TYPE, link.dataset.id);
+    } else return;
     event.dataTransfer.effectAllowed = 'move';
-    explorer.classList.add('is-dragging-doc');
   });
   root.addEventListener('dragend', () => {
+    dragging = null;
     explorer.classList.remove('is-dragging-doc');
     clearDropTargets();
   });
   root.addEventListener('dragover', event => {
     const target = dropTarget(event);
-    if (!target) return;
+    const slot = target ? null : reorderSlot(event);
+    if (!target && !slot) return;
     event.preventDefault();
     event.dataTransfer.dropEffect = 'move';
-    if (target.classList.contains('is-drop-target')) return;
+    if (slot && (slot.slot === slot.from || slot.slot === slot.from + 1)) {
+      clearDropTargets();
+      return;
+    }
+    const marker = target ? 'is-drop-target' : slot.after ? 'is-drop-after' : 'is-drop-before';
+    const node = target ?? slot.row;
+    if (node.classList.contains(marker)) return;
     clearDropTargets();
-    target.classList.add('is-drop-target');
+    node.classList.add(marker);
   });
   root.addEventListener('dragleave', event => {
-    const target = dropTarget(event);
-    if (target && !target.contains(event.relatedTarget)) target.classList.remove('is-drop-target');
+    const node = event.target.closest?.('.is-drop-target, .is-drop-before, .is-drop-after');
+    if (node && !node.contains(event.relatedTarget)) node.classList.remove('is-drop-target', 'is-drop-before', 'is-drop-after');
   });
   root.addEventListener('drop', event => {
     const target = dropTarget(event);
-    if (!target) return;
+    const slot = target ? null : reorderSlot(event);
+    if (!target && !slot) return;
     event.preventDefault();
+    const current = dragging;
+    dragging = null;
     clearDropTargets();
     explorer.classList.remove('is-dragging-doc');
-    const id = event.dataTransfer.getData(DOC_DRAG_TYPE);
-    const catalogId = target.dataset.id === NO_CATALOG ? null : target.dataset.id;
-    run(() => moveDoc(id, catalogId));
+    if (target) {
+      const id = event.dataTransfer.getData(DOC_DRAG_TYPE);
+      const catalogId = target.dataset.id === NO_CATALOG ? null : target.dataset.id;
+      run(() => moveDoc(id, catalogId));
+      return;
+    }
+    const to = targetIndex(slot.from, slot.slot);
+    run(() => (current.kind === 'catalog' ? reorderCatalogs(slot.from, to) : reorderDocs(slot.from, to)));
   });
   root.addEventListener('pointerdown', event => {
     const docRowButton = event.target.closest('button.doc-row');
     if (docRowButton) docRowButton.draggable = event.pointerType === 'mouse';
+    const catalogLink = event.target.closest('.catalog-link[data-reorder-id]');
+    if (catalogLink) catalogLink.draggable = event.pointerType === 'mouse' && !state.reordering;
     const entry = menuEntry(event.target);
     if (!entry || event.pointerType !== 'touch') return;
     clearTimeout(press?.timer);
@@ -1016,6 +1172,29 @@ export function createLibraryView({ root, audio, dialog, menu, iconPopover }) {
   });
 
   root.addEventListener('keydown', event => {
+    if (state.reordering && event.key === 'Escape' && !menu.matches(':popover-open') && !event.target.closest?.('form[data-form="catalog"], input, textarea, [contenteditable="true"]')) {
+      event.preventDefault();
+      const kind = state.reordering;
+      state.reordering = null;
+      reorderDrag.cancel();
+      renderAll();
+      document.getElementById(`library-reorder-${kind}`)?.focus();
+      return;
+    }
+    if ((event.key === 'ArrowUp' || event.key === 'ArrowDown') && event.target.classList?.contains('reorder-handle')) {
+      event.preventDefault();
+      const kind = event.target.dataset.kind;
+      const id = event.target.dataset.id;
+      const items = kind === 'catalog' ? state.catalogs : state.docs;
+      const from = items.findIndex(item => item.id === id);
+      const to = from + (event.key === 'ArrowUp' ? -1 : 1);
+      if (from === -1 || to < 0 || to >= items.length) return;
+      run(async () => {
+        await (kind === 'catalog' ? reorderCatalogs(from, to) : reorderDocs(from, to));
+        document.getElementById(`library-handle-${kind}-${id}`)?.focus();
+      });
+      return;
+    }
     if (event.key === 'Escape' && event.target.id === 'library-row-rename') {
       event.preventDefault();
       cancelRowRename();
@@ -1071,6 +1250,8 @@ export function createLibraryView({ root, audio, dialog, menu, iconPopover }) {
       state.tab = 'text';
       state.pane = 'detail';
       state.catalogForm = null;
+      state.reordering = null;
+      reorderDrag.cancel();
       return run(reload);
     }
   };

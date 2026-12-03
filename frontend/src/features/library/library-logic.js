@@ -65,3 +65,17 @@ export function shortDate(iso) {
 export function docMeta(doc) {
   return `${shortDate(doc.created_at)} · ${longDuration(doc.duration_seconds)} · ${plural(doc.word_count, 'palabra', 'palabras')}`;
 }
+
+export function moveItem(items, from, to) {
+  const next = items.slice();
+  const [item] = next.splice(from, 1);
+  next.splice(to, 0, item);
+  return next;
+}
+
+export function slotFromPoint(rects, y) {
+  const index = rects.findIndex(rect => y < rect.top + rect.height / 2);
+  return index === -1 ? rects.length : index;
+}
+
+export const targetIndex = (from, slot) => (slot > from ? slot - 1 : slot);
