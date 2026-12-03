@@ -2,13 +2,16 @@ from __future__ import annotations
 
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import closing
+import json
 import re
 import threading
+import time
 from typing import Protocol
 
 from .chunks import WORD, cited_numbers, format_clock, fts_query, fuse_rankings, nearest, strip_citations
 from .ollama import OllamaError, model_installed
 from .store import Library, LibraryError, normalize_text
+from .summaries import BATCH_CHARS, SUMMARY_VERSION, catalog_block, pack_batches
 
 CANDIDATES = 30
 TOP_CHUNKS = 8
@@ -30,13 +33,44 @@ SYSTEM_PROMPT = (
     "anterior, así que fíjate en el orden. Cita cada dato con el minuto de la línea de donde lo "
     "sacaste y el número de su fragmento, por ejemplo: quedaron a las tres y media (04:21) [2]. "
     "Si los fragmentos no contienen la "
-    "respuesta, di: «No encontré eso en las transcripciones de {catalog}.» No inventes datos. Si te "
-    "piden resumir todo el catálogo o listar sus temas generales, explica que solo ves algunos "
-    "fragmentos relacionados con la pregunta y que no puedes resumir el catálogo completo."
+    "respuesta, di: «No encontré eso en las transcripciones de {catalog}.» No inventes datos."
 )
 REWRITE_PROMPT = (
     "Reescribe la última pregunta del usuario para que se entienda sin la conversación anterior. "
     "Responde solo con la pregunta reescrita, sin explicaciones."
+)
+ANSWER_LIMIT_SECONDS = 600.0
+NO_SUMMARIES_MESSAGE = (
+    "Todavía estoy resumiendo las transcripciones de {catalog} para preguntas generales. "
+    "Vuelve a intentar en unos minutos."
+)
+FAILED_SUMMARIES_MESSAGE = (
+    "No se pudieron resumir las transcripciones de {catalog}. Prueba con una pregunta más concreta."
+)
+NOTHING_RELEVANT = "nada relevante"
+NO_NOTES = "Ninguna tanda tuvo notas útiles para esta pregunta."
+CLASSIFY_SCHEMA = {
+    "type": "object",
+    "properties": {"alcance": {"type": "string", "enum": ["global", "puntual"]}},
+    "required": ["alcance"],
+}
+CLASSIFY_PROMPT = (
+    "Clasifica una pregunta sobre un catálogo de transcripciones de audio. Es «global» si pide resumir, "
+    "comparar o recorrer todas o muchas transcripciones: un resumen del catálogo, los temas que se repiten, "
+    "todas las decisiones o tareas, qué reuniones hay. Es «puntual» si busca un dato, un momento o un tema "
+    "concreto. Responde en JSON con la clave «alcance»."
+)
+CATALOG_PROMPT = (
+    "Eres un asistente que responde preguntas generales sobre todo el catálogo «{catalog}». Responde en "
+    "español, en texto plano sin Markdown, usando solo las fichas o notas que vienen con la pregunta; cada "
+    "ficha resume una transcripción y está numerada. Cita cada dato con el minuto y el número de su "
+    "transcripción, por ejemplo: se decidió cambiar de proveedor (12:40) [3]. Agrupa por tema cuando ayude. "
+    "Si algo no aparece en las fichas, dilo. No inventes datos."
+)
+BATCH_PROMPT = (
+    "Lees fichas de transcripciones del catálogo «{catalog}». Anota en texto plano, en frases breves, lo que "
+    "sirva para responder la pregunta, conservando el minuto (mm:ss) y el número [n] de la ficha de donde "
+    "sale cada dato. Si nada sirve, responde solo: Nada relevante."
 )
 PUBLIC_SOURCE_KEYS = ("n", "transcript_id", "title", "start_s", "end_s")
 CLOCK = r"\d{1,2}:\d{2}(?::\d{2})?"
@@ -48,9 +82,39 @@ class AskClient(Protocol):
 
     def embed(self, model: str, texts: Sequence[str]) -> list[list[float]]: ...
 
-    def chat(self, model: str, messages: Sequence[Mapping[str, str]]) -> str: ...
+    def chat(
+        self, model: str, messages: Sequence[Mapping[str, str]], schema: Mapping[str, object] | None = None
+    ) -> str: ...
 
     def stream_chat(self, model: str, messages: Sequence[Mapping[str, str]]) -> Iterator[str]: ...
+
+
+class Activity:
+    def __init__(
+        self, limit: float = ANSWER_LIMIT_SECONDS, clock: Callable[[], float] = time.monotonic
+    ) -> None:
+        self._limit = limit
+        self._clock = clock
+        self._lock = threading.Lock()
+        self._started: dict[int, float] = {}
+        self._next = 0
+
+    def enter(self) -> Callable[[], None]:
+        with self._lock:
+            token = self._next
+            self._next += 1
+            self._started[token] = self._clock()
+
+        def leave() -> None:
+            with self._lock:
+                self._started.pop(token, None)
+
+        return leave
+
+    def active(self) -> bool:
+        now = self._clock()
+        with self._lock:
+            return any(now - started < self._limit for started in self._started.values())
 
 
 def _history_content(message: Mapping[str, object]) -> str:
@@ -180,6 +244,75 @@ def cited_sources(text: str, sources: Sequence[Mapping[str, object]]) -> list[di
     return cited
 
 
+def classify_messages(question: str) -> list[dict[str, str]]:
+    return [{"role": "system", "content": CLASSIFY_PROMPT}, {"role": "user", "content": question}]
+
+
+def is_global(raw: str) -> bool:
+    try:
+        data = json.loads(raw)
+    except ValueError:
+        return False
+    return isinstance(data, dict) and data.get("alcance") == "global"
+
+
+def catalog_sources(items: Sequence[Mapping[str, object]]) -> list[dict[str, object]]:
+    sources: list[dict[str, object]] = []
+    for number, item in enumerate(items, start=1):
+        summary = item["summary"]
+        duration = float(item["duration_seconds"])
+        sources.append(
+            {
+                "n": number,
+                "transcript_id": item["transcript_id"],
+                "title": item["title"],
+                "start_s": 0.0,
+                "end_s": duration,
+                "text": catalog_block(number, str(item["title"]), duration, summary),
+                "segments": [(float(point["start_s"]), str(point["text"])) for point in summary["points"]],
+            }
+        )
+    return sources
+
+
+def index_line(source: Mapping[str, object]) -> str:
+    return f"[{source['n']}] «{source['title']}» · {format_clock(float(source['end_s']))}"
+
+
+def catalog_material(sources: Sequence[Mapping[str, object]], notes: Sequence[str] | None) -> str:
+    if notes is None:
+        return "Fichas:\n\n" + "\n\n".join(str(source["text"]) for source in sources)
+    index = "\n".join(index_line(source) for source in sources)
+    found = "\n\n".join(notes) or NO_NOTES
+    return f"Transcripciones:\n{index}\n\nNotas de las fichas:\n\n{found}"
+
+
+def batch_messages(catalog_name: str, blocks: Sequence[str], query: str) -> list[dict[str, str]]:
+    fichas = "\n\n".join(blocks)
+    return [
+        {"role": "system", "content": BATCH_PROMPT.format(catalog=catalog_name)},
+        {"role": "user", "content": f"Fichas:\n\n{fichas}\n\nPregunta: {query}"},
+    ]
+
+
+def catalog_messages(
+    catalog_name: str, material: str, history: Sequence[Mapping[str, str]], question: str
+) -> list[dict[str, str]]:
+    return [
+        {"role": "system", "content": CATALOG_PROMPT.format(catalog=catalog_name)},
+        *[dict(message) for message in history],
+        {"role": "user", "content": f"{material}\n\nPregunta: {question}"},
+    ]
+
+
+def is_relevant(note: str) -> bool:
+    return bool(note) and note.strip().rstrip(".").casefold() != NOTHING_RELEVANT
+
+
+def stage_text(index: int, total: int) -> str:
+    return f"Leyendo resúmenes · tanda {index} de {total}"
+
+
 class AnswerRun:
     def __init__(
         self,
@@ -190,6 +323,9 @@ class AnswerRun:
         question: str,
         sources: Sequence[Mapping[str, object]],
         messages: Sequence[Mapping[str, str]],
+        *,
+        scope: Mapping[str, object] | None = None,
+        release: Callable[[], None] | None = None,
     ) -> None:
         self._library = library
         self._client = client
@@ -198,11 +334,26 @@ class AnswerRun:
         self._question = question
         self._sources = list(sources)
         self._messages = list(messages)
+        self._scope = dict(scope) if scope else None
+        self._release = release
         self._lock = threading.Lock()
         self._text = ""
         self._closed = False
 
+    def _prelude(self) -> Iterator[dict[str, object]]:
+        return iter(())
+
     def events(self) -> Iterator[dict[str, object]]:
+        if self._scope is not None:
+            yield {"type": "scope", "scope": dict(self._scope)}
+        try:
+            yield from self._prelude()
+        except OllamaError as exc:
+            self._close()
+            yield {"type": "error", "message": str(exc)}
+            return
+        if self._is_closed():
+            return
         yield {"type": "sources", "sources": [public_source(source) for source in self._sources]}
         try:
             with closing(self._client.stream_chat(self._model, self._messages)) as pieces:
@@ -229,9 +380,19 @@ class AnswerRun:
     def stop(self) -> None:
         self._finish(stopped=True)
 
+    def _is_closed(self) -> bool:
+        with self._lock:
+            return self._closed
+
     def _close(self) -> None:
         with self._lock:
             self._closed = True
+        self._leave()
+
+    def _leave(self) -> None:
+        release, self._release = self._release, None
+        if release is not None:
+            release()
 
     def _finish(self, stopped: bool) -> dict[str, object] | None:
         with self._lock:
@@ -239,10 +400,58 @@ class AnswerRun:
                 return None
             self._closed = True
             text = self._text.strip()
-        if not text:
-            return None
-        return self._library.append_exchange(
-            self._conversation_id, self._question, text, cited_sources(text, self._sources), stopped
+        try:
+            if not text:
+                return None
+            return self._library.append_exchange(
+                self._conversation_id,
+                self._question,
+                text,
+                cited_sources(text, self._sources),
+                stopped,
+                self._scope,
+            )
+        finally:
+            self._leave()
+
+
+class CatalogRun(AnswerRun):
+    def __init__(
+        self,
+        library: Library,
+        client: AskClient,
+        model: str,
+        conversation_id: str,
+        question: str,
+        sources: Sequence[Mapping[str, object]],
+        *,
+        catalog_name: str,
+        query: str,
+        history: Sequence[Mapping[str, str]],
+        scope: Mapping[str, object],
+        release: Callable[[], None] | None = None,
+    ) -> None:
+        super().__init__(
+            library, client, model, conversation_id, question, sources, [], scope=scope, release=release
+        )
+        self._catalog_name = catalog_name
+        self._query = query
+        self._history = list(history)
+
+    def _prelude(self) -> Iterator[dict[str, object]]:
+        batches = pack_batches([str(source["text"]) for source in self._sources], BATCH_CHARS)
+        notes: list[str] | None = None
+        if len(batches) > 1:
+            notes = []
+            for index, batch in enumerate(batches, start=1):
+                if self._is_closed():
+                    return
+                yield {"type": "stage", "text": stage_text(index, len(batches))}
+                note = self._client.chat(self._model, batch_messages(self._catalog_name, batch, self._query)).strip()
+                if is_relevant(note):
+                    notes.append(note)
+        self._messages = catalog_messages(
+            self._catalog_name, catalog_material(self._sources, notes), self._history, self._question
         )
 
 
@@ -257,6 +466,8 @@ class AskService:
         is_busy: Callable[[], bool],
         skipped: Callable[[], set[str]] | None = None,
         progress: Callable[[], Mapping[str, object] | None] | None = None,
+        summary_skipped: Callable[[], set[str]] | None = None,
+        activity: Activity | None = None,
     ) -> None:
         self._library = library
         self._client = client
@@ -265,27 +476,50 @@ class AskService:
         self._is_busy = is_busy
         self._skipped = skipped
         self._progress = progress
+        self._summary_skipped = summary_skipped
+        self._activity = activity if activity is not None else Activity()
 
-    def _current_progress(self, catalog_id: str, pending: int) -> dict[str, object] | None:
-        current = self._progress() if self._progress is not None and pending else None
+    def is_answering(self) -> bool:
+        return self._activity.active()
+
+    def _summary_counts(self, catalog_id: str) -> dict[str, int]:
+        counts = self._library.summary_counts(self._ask_model, SUMMARY_VERSION, catalog_id)
+        skipped = self._summary_skipped() if self._summary_skipped is not None else set()
+        counts["failed"] = 0
+        if skipped and counts["pending"]:
+            counts["failed"] = self._library.count_summary_pending_among(
+                self._ask_model, SUMMARY_VERSION, catalog_id, skipped
+            )
+            counts["pending"] -= counts["failed"]
+        return counts
+
+    def _current_progress(self, catalog_id: str, waiting: bool) -> dict[str, object] | None:
+        current = self._progress() if self._progress is not None and waiting else None
         if not current or current["catalog_id"] != catalog_id:
             return None
         total = int(current["total"])
         percent = round(100 * int(current["done"]) / total) if total else 0
-        return {"percent": percent, "title": current["title"], "paused": bool(current["paused"])}
+        return {
+            "percent": percent,
+            "title": current["title"],
+            "paused": bool(current["paused"]),
+            "stage": str(current.get("stage", "index")),
+        }
 
     def status(self, catalog_id: str) -> dict[str, object]:
         counts = self._library.index_counts(self._embed_model, catalog_id)
         skipped = self._skipped() if self._skipped is not None else set()
         if skipped and counts["pending"]:
             counts["pending"] -= self._library.count_pending_among(self._embed_model, catalog_id, skipped)
+        summaries = self._summary_counts(catalog_id)
         result: dict[str, object] = {
             "enabled": True,
             "model": self._ask_model,
             "reachable": True,
             "models_missing": [],
             **counts,
-            "progress": self._current_progress(catalog_id, counts["pending"]),
+            "summaries": summaries,
+            "progress": self._current_progress(catalog_id, bool(counts["pending"] or summaries["pending"])),
         }
         try:
             installed = self._client.installed_models()
@@ -344,6 +578,14 @@ class AskService:
     def prepare(self, conversation_id: str, question: str) -> AnswerRun:
         if self._is_busy():
             raise LibraryError(409, BUSY_MESSAGE)
+        release = self._activity.enter()
+        try:
+            return self._prepare(conversation_id, question, release)
+        except BaseException:
+            release()
+            raise
+
+    def _prepare(self, conversation_id: str, question: str, release: Callable[[], None]) -> AnswerRun:
         conversation = self._library.get_conversation(conversation_id)
         catalog = self._library.catalog(str(conversation["catalog_id"]))
         if not self._library.index_counts(self._embed_model, str(catalog["id"]))["ready"]:
@@ -355,6 +597,9 @@ class AskService:
                 query = clean_rewrite(
                     self._client.chat(self._ask_model, rewrite_messages(history, question)), question
                 )
+            scope = self._client.chat(self._ask_model, classify_messages(query), schema=CLASSIFY_SCHEMA)
+            if is_global(scope):
+                return self._catalog_run(catalog, conversation_id, question, query, history, release)
             vector = self._client.embed(self._embed_model, [QUERY_PREFIX + query])[0]
         except OllamaError as exc:
             raise LibraryError(503, str(exc)) from exc
@@ -363,5 +608,46 @@ class AskService:
             raise LibraryError(409, NOT_READY_MESSAGE)
         messages = answer_messages(str(catalog["name"]), sources, history_window(history), question)
         return AnswerRun(
-            self._library, self._client, self._ask_model, conversation_id, question, sources, messages
+            self._library,
+            self._client,
+            self._ask_model,
+            conversation_id,
+            question,
+            sources,
+            messages,
+            release=release,
+        )
+
+    def _catalog_run(
+        self,
+        catalog: Mapping[str, object],
+        conversation_id: str,
+        question: str,
+        query: str,
+        history: Sequence[Mapping[str, object]],
+        release: Callable[[], None],
+    ) -> CatalogRun:
+        catalog_id = str(catalog["id"])
+        name = str(catalog["name"])
+        items = self._library.catalog_summaries(catalog_id, self._ask_model, SUMMARY_VERSION)
+        counts = self._summary_counts(catalog_id)
+        if not items:
+            message = NO_SUMMARIES_MESSAGE if counts["pending"] else FAILED_SUMMARIES_MESSAGE
+            raise LibraryError(409, message.format(catalog=name))
+        return CatalogRun(
+            self._library,
+            self._client,
+            self._ask_model,
+            conversation_id,
+            question,
+            catalog_sources(items),
+            catalog_name=name,
+            query=query,
+            history=history_window(history),
+            scope={
+                "used": len(items),
+                "total": counts["ready"] + counts["pending"] + counts["failed"],
+                "failed": counts["failed"],
+            },
+            release=release,
         )

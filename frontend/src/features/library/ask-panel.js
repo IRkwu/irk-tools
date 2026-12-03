@@ -8,6 +8,8 @@ import {
   askStatus,
   citedSources,
   estimateSeconds,
+  pendingText,
+  scopeNote,
   sourceTime,
   threadMeta,
   threadRowMeta
@@ -85,7 +87,7 @@ export function createAskPanel({ openMenu, confirmDelete, openSource }) {
       progressSeconds = null;
       return;
     }
-    const sample = { title: progress.title, percent: progress.percent, at: Date.now() };
+    const sample = { title: `${progress.stage ?? 'index'}:${progress.title}`, percent: progress.percent, at: Date.now() };
     if (!progressFirst || progressFirst.title !== sample.title || sample.percent < progressFirst.percent) progressFirst = sample;
     progressSeconds = estimateSeconds(progressFirst, sample);
   }
@@ -133,18 +135,20 @@ export function createAskPanel({ openMenu, confirmDelete, openSource }) {
         el('em', {}, sourceTime(source)))));
   }
 
-  function answerNode(text, sources, { streaming = false, stopped = false } = {}) {
+  function answerNode(text, sources, { streaming = false, stopped = false, scope = null } = {}) {
     const numbers = new Set(sources.map(source => source.n));
     const parts = answerParts(text, numbers).map(part => partNode(part, sources));
+    const note = streaming ? null : scopeNote(scope);
     return el('div', { class: 'msg is-answer' },
       el('p', {}, parts, streaming ? el('span', { class: 'caret', 'aria-hidden': 'true' }) : null),
       stopped ? el('p', { class: 'msg-note' }, STOPPED_NOTE) : null,
+      note ? el('p', { class: 'msg-note' }, note) : null,
       streaming ? null : sourcesNode(sources));
   }
 
   function messageNode(message) {
     if (message.role === 'user') return el('div', { class: 'msg is-user' }, el('p', {}, message.text));
-    return answerNode(message.text, message.sources, { stopped: message.stopped });
+    return answerNode(message.text, message.sources, { stopped: message.stopped, scope: message.scope ?? null });
   }
 
   function emptyLog() {
@@ -163,7 +167,7 @@ export function createAskPanel({ openMenu, confirmDelete, openSource }) {
       nodes.push(el('div', { class: 'msg is-user' }, el('p', {}, pending.question)));
       nodes.push(pending.text
         ? answerNode(pending.text, pending.sources, { streaming: true })
-        : el('div', { class: 'msg-pending' }, el('span', { class: 'status-dot', 'aria-hidden': 'true' }), `Buscando en ${state.catalog.name}…`));
+        : el('div', { class: 'msg-pending' }, el('span', { class: 'status-dot', 'aria-hidden': 'true' }), pendingText(pending, state.catalog.name)));
     }
     return nodes.length ? nodes : [emptyLog()];
   }
@@ -311,7 +315,7 @@ export function createAskPanel({ openMenu, confirmDelete, openSource }) {
   function schedulePoll() {
     clearTimeout(pollTimer);
     if (!visible) return;
-    const waiting = state.status && (state.status.pending || !state.status.reachable);
+    const waiting = state.status && (state.status.pending || state.status.summaries?.pending || !state.status.reachable);
     if (waiting && element.isConnected) pollTimer = setTimeout(refreshStatus, state.status.progress ? PROGRESS_POLL_MS : STATUS_POLL_MS);
   }
 
@@ -390,7 +394,7 @@ export function createAskPanel({ openMenu, confirmDelete, openSource }) {
       state.conversation = { id: created.id, catalog_id: catalogId, title: created.title, messages: [] };
     }
     const conversation = state.conversation;
-    const pending = { question, sources: [], text: '' };
+    const pending = { question, sources: [], text: '', scope: null, stage: '' };
     state.pending = pending;
     state.draft = '';
     announcer.textContent = '';
@@ -402,6 +406,8 @@ export function createAskPanel({ openMenu, confirmDelete, openSource }) {
     try {
       await api.askQuestion(conversation.id, question, event => {
         if (state.pending !== pending) return;
+        if (event.type === 'scope') pending.scope = event.scope;
+        if (event.type === 'stage') pending.stage = event.text;
         if (event.type === 'sources') pending.sources = event.sources;
         if (event.type === 'token') pending.text += event.text;
         if (event.type === 'done') {
@@ -422,7 +428,7 @@ export function createAskPanel({ openMenu, confirmDelete, openSource }) {
         if (partial) {
           conversation.messages.push(
             { role: 'user', text: question, sources: [], stopped: false },
-            { role: 'assistant', text: partial, sources: citedSources(partial, pending.sources), stopped: true });
+            { role: 'assistant', text: partial, sources: citedSources(partial, pending.sources), stopped: true, scope: pending.scope });
         } else {
           state.draft = question;
         }
