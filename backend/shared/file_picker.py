@@ -41,6 +41,11 @@ _PICKER_DIALOGS = {
         "Audio MP3, WAV o M4A",
         ("*.mp3", "*.wav", "*.m4a"),
     ),
+    "convert_video": (
+        "Seleccionar video",
+        "Video MP4, MOV, MKV, WebM o AVI",
+        ("*.mp4", "*.m4v", "*.mov", "*.mkv", "*.webm", "*.avi"),
+    ),
 }
 
 
