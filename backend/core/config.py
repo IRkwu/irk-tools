@@ -13,6 +13,9 @@ MAX_IMAGE_BYTES = 25 * 1024**2
 MAX_BATCH_BYTES = 250 * 1024**2
 MAX_VIDEO_BYTES = 75 * 1024**3
 MAX_AUDIO_BYTES = 5 * 1024**3
+MAX_CONVERT_AUDIO_FILES = 20
+MAX_CONVERT_AUDIO_BYTES = 1024**3
+MAX_CONVERT_AUDIO_BATCH_BYTES = 2 * 1024**3
 MULTIPART_MARGIN_BYTES = 1024**2
 MAX_PIXELS = 32_000_000
 MAX_DIMENSION = 8192
@@ -99,6 +102,9 @@ class Settings:
     max_batch_bytes: int = MAX_BATCH_BYTES
     max_video_bytes: int = MAX_VIDEO_BYTES
     max_audio_bytes: int = MAX_AUDIO_BYTES
+    max_convert_audio_files: int = MAX_CONVERT_AUDIO_FILES
+    max_convert_audio_bytes: int = MAX_CONVERT_AUDIO_BYTES
+    max_convert_audio_batch_bytes: int = MAX_CONVERT_AUDIO_BATCH_BYTES
     multipart_margin_bytes: int = MULTIPART_MARGIN_BYTES
     max_pixels: int = MAX_PIXELS
     max_dimension: int = MAX_DIMENSION
@@ -157,6 +163,9 @@ class Settings:
             "max_batch_bytes": (1, MAX_BATCH_BYTES),
             "max_video_bytes": (1, MAX_VIDEO_BYTES),
             "max_audio_bytes": (1, MAX_AUDIO_BYTES),
+            "max_convert_audio_files": (1, MAX_CONVERT_AUDIO_FILES),
+            "max_convert_audio_bytes": (1, MAX_CONVERT_AUDIO_BYTES),
+            "max_convert_audio_batch_bytes": (1, MAX_CONVERT_AUDIO_BATCH_BYTES),
             "multipart_margin_bytes": (0, MULTIPART_MARGIN_BYTES),
             "max_pixels": (1, MAX_PIXELS),
             "max_dimension": (1, MAX_DIMENSION),

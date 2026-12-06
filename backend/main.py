@@ -30,6 +30,8 @@ from .core.config import (
     Settings,
 )
 from .tools.images.service import process_images
+from .tools.convert_audio.service import convert_audios
+from .tools.convert_video.service import convert_video
 from .core.jobs import (
     BusyError,
     Job,
@@ -59,13 +61,21 @@ from .shared.local_files import (
     regular_file_stat,
 )
 from .shared.uploads import UploadCreate, UploadError, UploadStore
-from .shared.ffmpeg import _find_executable, _validate_audio_source, probe_media
+from .shared.ffmpeg import (
+    CONVERT_AUDIO_DEMUXERS,
+    CONVERT_VIDEO_DEMUXERS,
+    _find_executable,
+    _validate_audio_source,
+    probe_media,
+)
 from .shared.hardware import detect_hardware
 from .shared.media_info import summarize_media
 from .shared.waveform import WaveformRunner
 from .tools.mp4_to_mp3.schemas import AudioOptions
 from .tools.compress_video.schemas import CompressOptions
 from .tools.images.schemas import ImageOptions
+from .tools.convert_audio.schemas import ConvertAudioOptions
+from .tools.convert_video.schemas import ConvertVideoOptions
 from .core.jobs import JobView
 from .tools.transcribe.schemas import TranscribeOptions
 from .shared.trim import TrimOptions
@@ -92,12 +102,17 @@ _IMAGE_EXTENSIONS = {".png", ".jpg", ".jpeg", ".webp"}
 _VIDEO_EXTENSIONS = {".mp4"}
 _AUDIO_EXTENSIONS = {".mp3", ".wav", ".m4a"}
 _TRANSCRIBE_EXTENSIONS = _AUDIO_EXTENSIONS
+_CONVERT_AUDIO_EXTENSIONS = set(CONVERT_AUDIO_DEMUXERS)
+_CONVERT_VIDEO_EXTENSIONS = set(CONVERT_VIDEO_DEMUXERS)
+_CONVERT_AUDIO_EXTENSION_ERROR = "Usa archivos MP3, M4A, WAV, FLAC, OGG, OPUS o AAC."
+_CONVERT_VIDEO_EXTENSION_ERROR = "Usa un video MP4, MOV, MKV, WebM o AVI."
 _LOCAL_EXTENSIONS = {
     "audio": _VIDEO_EXTENSIONS,
     "trim": _VIDEO_EXTENSIONS,
     "compress": _VIDEO_EXTENSIONS,
     "trim_audio": _AUDIO_EXTENSIONS,
     "transcribe": _TRANSCRIBE_EXTENSIONS,
+    "convert_video": _CONVERT_VIDEO_EXTENSIONS,
 }
 _LOCAL_EXTENSION_ERRORS = {
     "audio": "Usa un archivo con extensión MP4.",
@@ -105,12 +120,18 @@ _LOCAL_EXTENSION_ERRORS = {
     "compress": "Usa un archivo con extensión MP4.",
     "trim_audio": "Usa un archivo MP3, WAV o M4A.",
     "transcribe": "Usa un archivo MP3, WAV o M4A.",
+    "convert_video": _CONVERT_VIDEO_EXTENSION_ERROR,
 }
 _PREVIEW_MEDIA_TYPES = {
     ".mp4": "video/mp4",
     ".mp3": "audio/mpeg",
     ".wav": "audio/wav",
     ".m4a": "audio/mp4",
+    ".m4v": "video/mp4",
+    ".mov": "video/quicktime",
+    ".webm": "video/webm",
+    ".mkv": "video/x-matroska",
+    ".avi": "video/x-msvideo",
 }
 _MISSING_SELECTION = "Vuelve a seleccionar el archivo."
 
@@ -118,7 +139,13 @@ _MISSING_SELECTION = "Vuelve a seleccionar el archivo."
 def parse_options(
     tool: str, raw: str
 ) -> (
-    ImageOptions | AudioOptions | TrimOptions | CompressOptions | TranscribeOptions
+    ImageOptions
+    | AudioOptions
+    | TrimOptions
+    | CompressOptions
+    | TranscribeOptions
+    | ConvertAudioOptions
+    | ConvertVideoOptions
 ):
     models = {
         "images": ImageOptions,
@@ -127,6 +154,8 @@ def parse_options(
         "compress": CompressOptions,
         "trim_audio": TrimOptions,
         "transcribe": TranscribeOptions,
+        "convert_audio": ConvertAudioOptions,
+        "convert_video": ConvertVideoOptions,
     }
     model = models.get(tool)
     if model is None:
@@ -177,6 +206,17 @@ def _validate_uploads(tool: str, files: list[UploadFile], settings: Settings) ->
                 detail="Selecciona un solo archivo de audio.",
             )
         allowed_extensions = _TRANSCRIBE_EXTENSIONS
+    elif tool == "convert_audio":
+        if len(files) > settings.max_convert_audio_files:
+            raise HTTPException(
+                status_code=422,
+                detail=f"Selecciona como máximo {settings.max_convert_audio_files} audios.",
+            )
+        allowed_extensions = _CONVERT_AUDIO_EXTENSIONS
+    elif tool == "convert_video":
+        if len(files) != 1:
+            raise HTTPException(status_code=422, detail="Selecciona un solo video.")
+        allowed_extensions = _CONVERT_VIDEO_EXTENSIONS
     else:
         if len(files) != 1:
             raise HTTPException(
@@ -191,6 +231,10 @@ def _validate_uploads(tool: str, files: list[UploadFile], settings: Settings) ->
                 detail = "Usa archivos PNG, JPEG o WebP."
             elif tool in ("trim_audio", "transcribe"):
                 detail = "Usa un archivo MP3, WAV o M4A."
+            elif tool == "convert_audio":
+                detail = _CONVERT_AUDIO_EXTENSION_ERROR
+            elif tool == "convert_video":
+                detail = _CONVERT_VIDEO_EXTENSION_ERROR
             else:
                 detail = "Usa un archivo con extensión MP4."
             raise HTTPException(status_code=422, detail=detail)
@@ -478,7 +522,15 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         try:
             parsed_options = parse_options(tool, options)
             _validate_uploads(tool, files, limits)
-            if tool in {"audio", "trim", "compress", "trim_audio", "transcribe"}:
+            if tool in {
+                "audio",
+                "trim",
+                "compress",
+                "trim_audio",
+                "transcribe",
+                "convert_audio",
+                "convert_video",
+            }:
                 try:
                     _require_video_executables()
                 except MissingExecutableError as exc:
@@ -494,6 +546,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             per_file_limit = (
                 limits.max_image_bytes
                 if tool == "images"
+                else limits.max_convert_audio_bytes
+                if tool == "convert_audio"
                 else limits.max_audio_bytes
                 if tool in {"trim_audio", "transcribe"}
                 else limits.max_video_bytes
@@ -501,6 +555,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             batch_limit = (
                 limits.max_batch_bytes
                 if tool == "images"
+                else limits.max_convert_audio_batch_bytes
+                if tool == "convert_audio"
                 else limits.max_audio_bytes
                 if tool in {"trim_audio", "transcribe"}
                 else limits.max_video_bytes
@@ -541,7 +597,24 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                         limits,
                         on_progress=report_progress,
                     )
+                if tool == "convert_audio":
+                    return convert_audios(
+                        input_specs,
+                        worker_options,
+                        destination,
+                        limits,
+                        on_progress=report_progress,
+                    )
                 source, original_name = input_specs[0]
+                if tool == "convert_video":
+                    return convert_video(
+                        source,
+                        original_name,
+                        worker_options,
+                        destination,
+                        limits,
+                        on_progress=report_progress,
+                    )
                 if tool == "audio":
                     return extract_audio(
                         source,
@@ -755,6 +828,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 "trim": trim_video,
                 "compress": compress_video,
                 "trim_audio": trim_audio,
+                "convert_video": convert_video,
             }.get(payload.tool)
 
             def report_progress(value: float, detail: str | None = None) -> None:

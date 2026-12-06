@@ -15,8 +15,8 @@
       <div class="brand"><span class="brand-mark" aria-hidden="true">⌘</span>irk-tools</div>
       <p class="section-label">Herramientas</p>
       <nav class="tool-nav" aria-label="Herramientas disponibles">
-        <button class="nav-button" type="button" data-tool="images" aria-current="page">
-          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="8" cy="8" r="1.5"/><path d="m3 16 5-5 5 5 3-3 5 5"/></svg>Imágenes
+        <button class="nav-button" type="button" data-tool="convert" aria-current="page">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h13l-4-4M20 16H7l4 4"/></svg>Convertir
         </button>
         <button class="nav-button" type="button" data-tool="audio" aria-current="false">
           <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18V5l11-2v13M9 8l11-2"/><ellipse cx="6" cy="18" rx="3" ry="3"/><ellipse cx="17" cy="16" rx="3" ry="3"/></svg>Extraer audio
@@ -45,8 +45,8 @@
     <main class="main">
       <header class="heading-row">
         <div class="heading-copy">
-          <h1 id="page-heading">Convertir y redimensionar imágenes</h1>
-          <p class="intro" id="page-intro">Convierte archivos WebP, PNG y JPG, o ajusta sus dimensiones.</p>
+          <h1 id="page-heading">Convertir archivos</h1>
+          <p class="intro" id="page-intro">Cambia el formato de imágenes, audios y videos.</p>
         </div>
         <div class="topbar-actions">
           <button class="settings-button" type="button" id="open-settings" aria-haspopup="dialog" aria-label="Ajustes"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1 7 17M17 7l2.1-2.1"/></svg><span>Ajustes</span></button>
@@ -60,6 +60,11 @@
               <div class="workflow">
                 <div class="workflow-column">
                   <h2 class="step-heading"><span class="step-number">1</span><span>Selecciona imágenes</span></h2>
+                  <div class="quality-segments kind-segments" role="radiogroup" aria-label="Tipo de archivo" data-convert-kind>
+                    <label><input type="radio" name="kind" value="image" checked><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="8" cy="8" r="1.5"/><path d="m3 16 5-5 5 5 3-3 5 5"/></svg>Imágenes</label>
+                    <label><input type="radio" name="kind" value="audio"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18V5l11-2v13M9 8l11-2"/><ellipse cx="6" cy="18" rx="3" ry="3"/><ellipse cx="17" cy="16" rx="3" ry="3"/></svg>Audios</label>
+                    <label><input type="radio" name="kind" value="video"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="5" width="14" height="14" rx="2"/><path d="m16 10 6-3v10l-6-3"/></svg>Videos</label>
+                  </div>
                   <div class="drop-area compact-drop image-drop" data-drop-zone="images">
                     <div class="image-empty">
                       <span class="upload-icon" aria-hidden="true"><svg class="icon" viewBox="0 0 24 24"><path d="M12 16V4m-5 5 5-5 5 5M4 16v4h16v-4"/></svg></span>
@@ -126,6 +131,133 @@
                 </div>
               </div>
               <div class="form-bottom"><span>El archivo original se mantiene intacto.</span><p class="form-feedback" id="images-error" role="status" aria-live="polite"></p><button class="primary-button" type="submit" disabled>Convertir imágenes</button></div>
+            </form>
+
+            <form class="tool-form is-hidden" data-tool-form="convert_audio" novalidate>
+              <div class="workflow">
+                <div class="workflow-column">
+                  <h2 class="step-heading"><span class="step-number">1</span><span>Selecciona audios</span></h2>
+                  <div class="quality-segments kind-segments" role="radiogroup" aria-label="Tipo de archivo" data-convert-kind>
+                    <label><input type="radio" name="kind" value="image"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="8" cy="8" r="1.5"/><path d="m3 16 5-5 5 5 3-3 5 5"/></svg>Imágenes</label>
+                    <label><input type="radio" name="kind" value="audio" checked><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18V5l11-2v13M9 8l11-2"/><ellipse cx="6" cy="18" rx="3" ry="3"/><ellipse cx="17" cy="16" rx="3" ry="3"/></svg>Audios</label>
+                    <label><input type="radio" name="kind" value="video"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="5" width="14" height="14" rx="2"/><path d="m16 10 6-3v10l-6-3"/></svg>Videos</label>
+                  </div>
+                  <div class="drop-area compact-drop image-drop" data-drop-zone="convert_audio">
+                    <div class="image-empty">
+                      <span class="upload-icon" aria-hidden="true"><svg class="icon" viewBox="0 0 24 24"><path d="M12 16V4m-5 5 5-5 5 5M4 16v4h16v-4"/></svg></span>
+                      <strong>Arrastra los audios aquí</strong>
+                      <p>MP3, M4A, WAV, FLAC, OGG, OPUS o AAC · Selección múltiple</p>
+                      <button class="choose-button" type="button" data-choose="convert_audio">Seleccionar archivos</button>
+                    </div>
+                    <input class="visually-hidden file-input" id="convert-audio-files" type="file" accept=".mp3,.m4a,.wav,.flac,.ogg,.opus,.aac" multiple tabindex="-1" aria-label="Seleccionar audios MP3, M4A, WAV, FLAC, OGG, OPUS o AAC" aria-describedby="convert-audio-file-hint convert-audio-error">
+                    <div class="image-batch audio-batch">
+                      <div class="image-batch-row">
+                        <span class="image-batch-icon" aria-hidden="true"><svg class="icon" viewBox="0 0 24 24"><path d="M9 18V5l11-2v13M9 8l11-2"/><ellipse cx="6" cy="18" rx="3" ry="3"/><ellipse cx="17" cy="16" rx="3" ry="3"/></svg></span>
+                        <div class="image-batch-copy"><strong id="convert-audio-count" aria-live="polite">0 audios</strong><small id="convert-audio-weight"></small></div>
+                        <button class="text-button" type="button" data-choose="convert_audio">Agregar</button>
+                        <button class="text-button" type="button" data-clear="convert_audio">Vaciar</button>
+                      </div>
+                      <ul class="file-list" id="convert_audio-list" aria-label="Audios seleccionados"></ul>
+                      <audio id="convert-audio-player" preload="none" hidden></audio>
+                    </div>
+                  </div>
+                  <p class="field-hint" id="convert-audio-file-hint">Hasta 20 audios · 1 GiB por archivo · 2 GiB por lote.</p>
+                </div>
+                <div class="workflow-column options-column">
+                  <h2 class="step-heading"><span class="step-number">2</span><span>Configura el audio</span></h2>
+                  <p class="field-label" id="convert-audio-format-label">Formato de salida</p>
+                  <div class="model-picker" id="convert-audio-format-picker">
+                    <input type="hidden" name="format" value="mp3">
+                    <button class="model-picker-button" type="button" aria-haspopup="listbox" aria-expanded="false" aria-describedby="convert-audio-error"></button>
+                    <ul class="model-picker-list" role="listbox" tabindex="-1" aria-labelledby="convert-audio-format-label" hidden></ul>
+                  </div>
+                  <div class="audio-quality" id="convert-audio-quality-block">
+                    <p class="field-label" id="convert-audio-quality-label">Calidad</p>
+                    <div class="quality-segments" id="convert-audio-quality-group" role="radiogroup" aria-labelledby="convert-audio-quality-label"></div>
+                  </div>
+                  <p class="field-hint audio-note" id="convert-audio-lossless-note" hidden></p>
+                  <div class="audio-quality">
+                    <p class="field-label" id="convert-audio-channels-label">Canales</p>
+                    <div class="quality-segments" role="radiogroup" aria-labelledby="convert-audio-channels-label">
+                      <label><input type="radio" name="channels" value="original" checked> Original<small>Sin cambios</small></label>
+                      <label><input type="radio" name="channels" value="mono"> Mono<small>Más liviano</small></label>
+                      <label><input type="radio" name="channels" value="stereo"> Estéreo<small>2 canales</small></label>
+                    </div>
+                  </div>
+                  <div class="choice-card empty-state"><span class="format-badge" data-output-badge>MP3</span><div><h3 data-output-name>Archivo de salida</h3><p data-output-detail>Audio MP3, M4A, OPUS, FLAC o WAV · Un archivo o un ZIP con el lote</p></div></div>
+                  <div class="media-stats"><div class="media-stat"><small>Duración</small><b data-stat-duration>—</b></div><div class="media-stat is-accent"><small>Tamaño estimado</small><b data-stat-size>—</b><span class="est-pct" data-stat-pct hidden></span></div><div class="media-stat"><small>Lote</small><b data-stat-batch>—</b></div></div>
+                </div>
+              </div>
+              <div class="form-bottom"><span>El archivo original se mantiene intacto.</span><p class="form-feedback" id="convert-audio-error" role="status" aria-live="polite"></p><button class="primary-button" type="submit" disabled>Convertir audios</button></div>
+            </form>
+
+            <form class="tool-form is-hidden" data-tool-form="convert_video" novalidate>
+              <div class="workflow">
+                <div class="workflow-column">
+                  <h2 class="step-heading"><span class="step-number">1</span><span>Selecciona un video</span></h2>
+                  <div class="quality-segments kind-segments" role="radiogroup" aria-label="Tipo de archivo" data-convert-kind>
+                    <label><input type="radio" name="kind" value="image"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="8" cy="8" r="1.5"/><path d="m3 16 5-5 5 5 3-3 5 5"/></svg>Imágenes</label>
+                    <label><input type="radio" name="kind" value="audio"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18V5l11-2v13M9 8l11-2"/><ellipse cx="6" cy="18" rx="3" ry="3"/><ellipse cx="17" cy="16" rx="3" ry="3"/></svg>Audios</label>
+                    <label><input type="radio" name="kind" value="video" checked><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="5" width="14" height="14" rx="2"/><path d="m16 10 6-3v10l-6-3"/></svg>Videos</label>
+                  </div>
+                  <div class="drop-area compact-drop trim-drop" data-drop-zone="convert_video">
+                    <div class="trim-empty">
+                      <span class="upload-icon" aria-hidden="true"><svg class="icon" viewBox="0 0 24 24"><path d="M12 16V4m-5 5 5-5 5 5M4 16v4h16v-4"/></svg></span>
+                      <strong data-drop-title data-off-text="Selecciona un video">Arrastra un video aquí</strong><p>MP4, MOV, MKV, WebM o AVI · Un archivo por conversión</p>
+                      <p class="drop-off-note" data-drop-off-note hidden></p>
+                      <button class="choose-button" type="button" data-choose="convert_video">Seleccionar archivo</button>
+                    </div>
+                    <input class="visually-hidden file-input" id="convert-video-file" type="file" accept=".mp4,.m4v,.mov,.mkv,.webm,.avi" tabindex="-1" aria-label="Seleccionar un video para convertir" aria-describedby="convert-video-file-hint convert-video-error">
+                    <div class="trim-file-row">
+                      <ul class="file-list single-file-list" id="convert_video-list" aria-label="Video seleccionado"></ul>
+                      <button class="text-button trim-replace" type="button" data-choose="convert_video">Cambiar</button>
+                    </div>
+                    <div class="trim-editor is-hidden" id="convert-video-preview-wrap" data-media-player>
+                      <p class="field-hint preview-warning is-hidden" id="convert-video-preview-warning" role="status">No se pudo cargar la vista previa. Puedes convertir el video igual.</p>
+                      <div class="trim-player">
+                        <video id="convert-video-video" preload="metadata" aria-label="Vista previa del video seleccionado"></video>
+                        <button class="trim-player-hit" type="button" data-media-toggle aria-label="Reproducir"><span><svg class="icon icon-solid" viewBox="0 0 24 24" aria-hidden="true"><path data-play-icon d="m8 5 11 7-11 7Z"/></svg></span></button>
+                        <div class="media-seek-wrap">
+                          <input class="media-seek" data-preview-control data-media-seek type="range" min="0" max="0" step="0.01" value="0" aria-label="Posición de reproducción">
+                        </div>
+                      </div>
+                      <div class="trim-surface" data-trim-surface hidden>
+                        <div class="trim-transport">
+                          <button class="trim-play" type="button" data-media-toggle aria-label="Reproducir"><svg class="icon icon-solid" viewBox="0 0 24 24" aria-hidden="true"><path data-play-icon d="m8 5 11 7-11 7Z"/></svg></button>
+                          <span class="trim-clock" data-trim-clock>00:00 / 00:00</span>
+                          <button class="trim-icon-button" type="button" data-trim-mute aria-label="Silenciar" aria-pressed="false"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9ZM16 9a4 4 0 0 1 0 6M18.5 6.5a8 8 0 0 1 0 11"/></svg></button>
+                          <input class="trim-volume" data-preview-control data-trim-volume type="range" min="0" max="100" value="80" aria-label="Volumen">
+                          <button class="trim-icon-button" type="button" data-trim-fullscreen aria-label="Pantalla completa"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/></svg></button>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                  <p class="field-hint" id="convert-video-file-hint">MP4, MOV, MKV, WebM o AVI · Hasta 75 GiB por archivo.</p>
+                </div>
+                <div class="workflow-column options-column">
+                  <h2 class="step-heading"><span class="step-number">2</span><span>Configura el video</span></h2>
+                  <p class="field-label" id="convert-video-format-label">Formato de salida</p>
+                  <div class="model-picker" id="convert-video-format-picker">
+                    <input type="hidden" name="format" value="mp4">
+                    <button class="model-picker-button" type="button" aria-haspopup="listbox" aria-expanded="false" aria-describedby="convert-video-error"></button>
+                    <ul class="model-picker-list" role="listbox" tabindex="-1" aria-labelledby="convert-video-format-label" hidden></ul>
+                  </div>
+                  <div class="audio-quality">
+                    <p class="field-label" id="convert-video-quality-label">Calidad</p>
+                    <div class="quality-segments" id="convert-video-quality-group" role="radiogroup" aria-labelledby="convert-video-quality-label">
+                      <label><input type="radio" name="quality" value="copy" checked> Sin recodificar<small data-copy-hint>Rápido</small></label>
+                      <label><input type="radio" name="quality" value="high"> Alta<small>Casi igual</small></label>
+                      <label><input type="radio" name="quality" value="medium"> Media<small>Más liviano</small></label>
+                    </div>
+                    <p class="copy-note" id="convert-video-copy-note" role="status" hidden><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg><span><strong data-copy-strong></strong><span data-copy-rest></span></span></p>
+                    <p class="field-hint audio-note" id="convert-video-webm-note" hidden>WebM recodifica el video y el audio. Puede tardar varios minutos.</p>
+                  </div>
+                  <div class="choice-card empty-state"><span class="format-badge" data-output-badge>MP4</span><div><h3 data-output-name>Archivo de salida</h3><p data-output-detail>Video MP4, WebM, MOV o MKV · El resultado listo se mostrará en el panel lateral.</p></div></div>
+                  <div class="media-stats"><div class="media-stat"><small>Duración</small><b data-stat-duration>—</b></div><div class="media-stat is-accent"><small>Tamaño estimado</small><b data-stat-size>—</b><span class="est-pct" data-stat-pct hidden></span></div><div class="media-stat"><small>Resolución</small><b data-stat-resolution>—</b></div></div>
+                  <p class="field-hint media-estimate-note">Estimación aproximada: el tamaño final puede variar.</p>
+                </div>
+              </div>
+              <div class="form-bottom"><span>El archivo original se mantiene intacto.</span><p class="form-feedback" id="convert-video-error" role="status" aria-live="polite"></p><button class="primary-button" type="submit" disabled>Convertir video</button></div>
             </form>
 
             <form class="tool-form is-hidden" data-tool-form="audio" novalidate>
@@ -586,7 +718,7 @@
               <span><strong>Con «Seleccionar archivo»</strong><small>Se trabaja directo con el archivo en tu disco, sin copias y hasta 75 GiB.</small></span>
             </li>
           </ul>
-          <p class="settings-note">Imágenes siempre permite arrastrar: ahí los archivos se suben en ambos casos.</p>
+          <p class="settings-note">En Convertir, las imágenes y los audios siempre permiten arrastrar: ahí los archivos se suben en ambos casos.</p>
         </div>
       </dialog>
       <dialog class="app-dialog" id="heavy-file" aria-labelledby="heavy-file-title" aria-describedby="heavy-file-lead">

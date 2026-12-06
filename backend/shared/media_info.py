@@ -48,6 +48,21 @@ def _first_stream(streams: list[Any], kind: str) -> dict[str, Any]:
     return {}
 
 
+def _codec(stream: dict[str, Any]) -> str | None:
+    name = stream.get("codec_name")
+    return name if isinstance(name, str) and name else None
+
+
+def _audio_codecs(streams: list[Any]) -> list[str]:
+    return [
+        codec
+        for stream in streams
+        if isinstance(stream, dict) and stream.get("codec_type") == "audio"
+        for codec in [_codec(stream)]
+        if codec is not None
+    ]
+
+
 def summarize_media(metadata: dict[str, Any]) -> dict[str, Any]:
     streams = metadata.get("streams")
     streams = streams if isinstance(streams, list) else []
@@ -65,4 +80,6 @@ def summarize_media(metadata: dict[str, Any]) -> dict[str, Any]:
         "sample_rate": _positive_int(audio.get("sample_rate")),
         "channels": _positive_int(audio.get("channels")),
         "audio_bitrate": _positive_int(audio.get("bit_rate")),
+        "video_codec": _codec(video),
+        "audio_codecs": _audio_codecs(streams),
     }

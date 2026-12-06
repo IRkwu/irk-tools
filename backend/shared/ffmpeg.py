@@ -21,6 +21,24 @@ from ..core.jobs import (
 
 
 _AUDIO_DEMUXERS = {".mp3": "mp3", ".wav": "wav", ".m4a": "mov"}
+CONVERT_AUDIO_DEMUXERS = {
+    ".mp3": "mp3",
+    ".wav": "wav",
+    ".m4a": "mov",
+    ".flac": "flac",
+    ".ogg": "ogg",
+    ".opus": "ogg",
+    ".aac": "aac",
+}
+CONVERT_VIDEO_DEMUXERS = {
+    ".mp4": "mov",
+    ".m4v": "mov",
+    ".mov": "mov",
+    ".mkv": "matroska",
+    ".webm": "matroska",
+    ".avi": "avi",
+}
+_CONVERT_CONTAINERS = {"mov": {"mov", "mp4"}, "matroska": {"matroska", "webm"}, "avi": {"avi"}}
 
 ProgressCallback = Callable[[float, str | None], None]
 
@@ -216,6 +234,90 @@ def _validate_audio_source(
         for stream in streams
     ):
         raise ProcessingError(f"El archivo {display_name} no contiene una pista de audio.")
+    return source_path, display_name, metadata, duration, demuxer
+
+
+def _source_suffix(original_filename: str | Path) -> str:
+    return Path(str(original_filename).replace("\\", "/")).suffix.casefold()
+
+
+def _has_stream(metadata: dict[str, Any], kind: str) -> bool:
+    streams = metadata.get("streams")
+    return isinstance(streams, list) and any(
+        isinstance(stream, dict) and stream.get("codec_type") == kind for stream in streams
+    )
+
+
+def _probed_source(
+    source: str | Path,
+    display_name: str,
+    max_bytes: int,
+    settings: Settings,
+    ffprobe: str,
+    demuxer: str,
+) -> tuple[Path, dict[str, Any], float]:
+    source_path = Path(source).resolve()
+    if not source_path.is_file():
+        raise ProcessingError(f"No se encontró el archivo {display_name}.")
+    try:
+        source_size = source_path.stat().st_size
+    except OSError as exc:
+        raise ProcessingError(f"No se pudo leer el archivo {display_name}.") from exc
+    if source_size > max_bytes:
+        raise ProcessingError(f"El archivo {display_name} supera el límite permitido.")
+    try:
+        metadata = _run_probe(source_path, ffprobe, settings.process_timeout_seconds, demuxer)
+        duration = _media_duration(metadata)
+    except MissingExecutableError:
+        raise
+    except ProcessingError as exc:
+        raise ProcessingError(f"No se pudo analizar {display_name}: {exc}") from exc
+    return source_path, metadata, duration
+
+
+def validate_convert_audio_source(
+    source: str | Path,
+    original_filename: str | Path,
+    settings: Settings,
+    ffprobe: str,
+    max_bytes: int,
+) -> tuple[Path, str, dict[str, Any], float, str]:
+    suffix = _source_suffix(original_filename)
+    demuxer = CONVERT_AUDIO_DEMUXERS.get(suffix)
+    display_name = safe_output_name(original_filename, suffix[1:] if demuxer else "audio", set())
+    if demuxer is None:
+        raise ProcessingError(
+            f"El archivo {display_name} debe ser MP3, M4A, WAV, FLAC, OGG, OPUS o AAC."
+        )
+    source_path, metadata, duration = _probed_source(
+        source, display_name, max_bytes, settings, ffprobe, demuxer
+    )
+    if not _has_stream(metadata, "audio"):
+        raise ProcessingError(f"El archivo {display_name} no contiene una pista de audio.")
+    return source_path, display_name, metadata, duration, demuxer
+
+
+def validate_convert_video_source(
+    source: str | Path,
+    original_filename: str | Path,
+    settings: Settings,
+    ffprobe: str,
+) -> tuple[Path, str, dict[str, Any], float, str]:
+    suffix = _source_suffix(original_filename)
+    demuxer = CONVERT_VIDEO_DEMUXERS.get(suffix)
+    display_name = safe_output_name(original_filename, suffix[1:] if demuxer else "video", set())
+    if demuxer is None:
+        raise ProcessingError(f"No se puede convertir {display_name}. Usa un video MP4, MOV, MKV, WebM o AVI.")
+    source_path, metadata, duration = _probed_source(
+        source, display_name, settings.max_video_bytes, settings, ffprobe, demuxer
+    )
+    format_info = metadata.get("format")
+    format_name = format_info.get("format_name") if isinstance(format_info, dict) else None
+    formats = set(format_name.split(",")) if isinstance(format_name, str) else set()
+    if not formats.intersection(_CONVERT_CONTAINERS[demuxer]):
+        raise ProcessingError(f"El archivo {display_name} no usa un contenedor válido.")
+    if not _has_stream(metadata, "video"):
+        raise ProcessingError(f"El archivo {display_name} no contiene una pista de video.")
     return source_path, display_name, metadata, duration, demuxer
 
 
