@@ -71,7 +71,8 @@ export function collectImageOptions(form) {
     format,
     quality,
     size_mode: sizeMode,
-    scale
+    scale,
+    strip_metadata: form.elements.strip_metadata?.checked ?? true
   };
   if (!Number.isInteger(options.quality) || options.quality < 10 || options.quality > 100) {
     throw new Error('La calidad debe ser un entero entre 10 % y 100 %.');

@@ -123,6 +123,20 @@ def _media_duration(metadata: dict[str, Any]) -> float:
     return duration
 
 
+STRIP_METADATA_ARGS = (
+    "-map_metadata", "-1",
+    "-map_metadata:s", "-1",
+    "-map_chapters", "-1",
+    "-fflags", "+bitexact",
+    "-flags:v", "+bitexact",
+    "-flags:a", "+bitexact",
+)
+
+
+def metadata_args(strip: bool) -> list[str]:
+    return list(STRIP_METADATA_ARGS) if strip else []
+
+
 def probe_media(path: str | Path, settings: Settings | None = None) -> dict[str, Any]:
     """Return FFprobe metadata for a local media file, including non-MP4 outputs."""
     limits = settings or Settings()

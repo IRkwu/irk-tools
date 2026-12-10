@@ -10,3 +10,4 @@ class ConvertVideoOptions(BaseModel):
 
     format: Literal["mp4", "webm", "mov", "mkv"] = "mp4"
     quality: Literal["copy", "high", "medium"] = "high"
+    strip_metadata: bool = True

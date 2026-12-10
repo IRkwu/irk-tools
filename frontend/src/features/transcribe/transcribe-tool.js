@@ -17,7 +17,6 @@ export function createTranscribeTool({ form, requestRender, fetchSegments, fetch
   const playButton = byId('transcribe-play');
   const playIcon = byId('transcribe-play-icon');
   const clockLabel = byId('transcribe-clock');
-  const range = byId('transcribe-range');
   const section = byId('transcribe-section');
   const count = byId('transcribe-count');
   const search = byId('transcribe-search');
@@ -225,11 +224,7 @@ export function createTranscribeTool({ form, requestRender, fetchSegments, fetch
     const duration = audioDuration();
     const time = audio.currentTime || 0;
     clockLabel.textContent = `${clock(time)} / ${clock(duration)}`;
-    range.max = String(duration || 0);
-    range.value = String(time);
-    range.disabled = !(Number(audio.duration) > 0);
-    range.hidden = wave.hasPeaks();
-    playButton.disabled = range.disabled;
+    playButton.disabled = !(Number(audio.duration) > 0);
     playIcon.setAttribute('d', audio.paused ? PLAY_ICON : PAUSE_ICON);
     playButton.setAttribute('aria-label', audio.paused ? 'Reproducir' : 'Pausar');
     wave.paint();
@@ -332,10 +327,6 @@ export function createTranscribeTool({ form, requestRender, fetchSegments, fetch
   playButton.addEventListener('click', async () => {
     if (audio.paused) await audio.play().catch(() => {});
     else audio.pause();
-    syncPlayer();
-  });
-  range.addEventListener('input', () => {
-    audio.currentTime = Number(range.value);
     syncPlayer();
   });
   ['timeupdate', 'play', 'pause', 'ended', 'seeked'].forEach(name => audio.addEventListener(name, syncPlayer));

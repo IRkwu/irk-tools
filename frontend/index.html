@@ -122,6 +122,17 @@
                       </div>
                     </div>
                   </div>
+                  <div class="meta-card" data-meta-card="image">
+                    <label class="switch-card">
+                      <span class="switch-copy"><strong>Quitar metadatos</strong><small id="images-strip-detail">Sin ubicación, cámara, fecha ni programa · Conserva el color</small></span>
+                      <input class="switch-input" type="checkbox" name="strip_metadata" role="switch" checked aria-describedby="images-strip-detail images-error">
+                    </label>
+                    <div class="meta-found" data-meta-found hidden>
+                      <span class="meta-found-title" data-meta-title>Encontrado en las imágenes</span>
+                      <p class="meta-found-status" data-meta-status hidden></p>
+                      <ul class="meta-found-list" data-meta-list aria-label="Metadatos encontrados"></ul>
+                    </div>
+                  </div>
                   <div class="choice-card empty-state"><span class="format-badge" data-image-badge>PNG</span><div><h3 data-image-output-name>Imágenes convertidas</h3><p data-image-output-detail>Una imagen o un ZIP con el lote</p></div></div>
                   <div class="media-stats">
                     <div class="media-stat"><small data-image-stat-label>Dimensiones</small><b data-image-stat="dims">—</b></div>
@@ -182,6 +193,17 @@
                       <label><input type="radio" name="channels" value="original" checked> Original<small>Sin cambios</small></label>
                       <label><input type="radio" name="channels" value="mono"> Mono<small>Más liviano</small></label>
                       <label><input type="radio" name="channels" value="stereo"> Estéreo<small>2 canales</small></label>
+                    </div>
+                  </div>
+                  <div class="meta-card" data-meta-card="audio">
+                    <label class="switch-card">
+                      <span class="switch-copy"><strong>Quitar metadatos</strong><small id="convert-audio-strip-detail">Sin ubicación, fecha, título, autor ni programa</small></span>
+                      <input class="switch-input" type="checkbox" name="strip_metadata" role="switch" checked aria-describedby="convert-audio-strip-detail convert-audio-error">
+                    </label>
+                    <div class="meta-found" data-meta-found hidden>
+                      <span class="meta-found-title" data-meta-title>Encontrado en los audios</span>
+                      <p class="meta-found-status" data-meta-status hidden></p>
+                      <ul class="meta-found-list" data-meta-list aria-label="Metadatos encontrados"></ul>
                     </div>
                   </div>
                   <div class="choice-card empty-state"><span class="format-badge" data-output-badge>MP3</span><div><h3 data-output-name>Archivo de salida</h3><p data-output-detail>Audio MP3, M4A, OPUS, FLAC o WAV · Un archivo o un ZIP con el lote</p></div></div>
@@ -251,6 +273,17 @@
                     </div>
                     <p class="copy-note" id="convert-video-copy-note" role="status" hidden><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg><span><strong data-copy-strong></strong><span data-copy-rest></span></span></p>
                     <p class="field-hint audio-note" id="convert-video-webm-note" hidden>WebM recodifica el video y el audio. Puede tardar varios minutos.</p>
+                  </div>
+                  <div class="meta-card" data-meta-card="video">
+                    <label class="switch-card">
+                      <span class="switch-copy"><strong>Quitar metadatos</strong><small id="convert-video-strip-detail">Sin ubicación, fecha, título, autor ni programa</small></span>
+                      <input class="switch-input" type="checkbox" name="strip_metadata" role="switch" checked aria-describedby="convert-video-strip-detail convert-video-error">
+                    </label>
+                    <div class="meta-found" data-meta-found hidden>
+                      <span class="meta-found-title" data-meta-title>Encontrado en el video</span>
+                      <p class="meta-found-status" data-meta-status hidden></p>
+                      <ul class="meta-found-list" data-meta-list aria-label="Metadatos encontrados"></ul>
+                    </div>
                   </div>
                   <div class="choice-card empty-state"><span class="format-badge" data-output-badge>MP4</span><div><h3 data-output-name>Archivo de salida</h3><p data-output-detail>Video MP4, WebM, MOV o MKV · El resultado listo se mostrará en el panel lateral.</p></div></div>
                   <div class="media-stats"><div class="media-stat"><small>Duración</small><b data-stat-duration>—</b></div><div class="media-stat is-accent"><small>Tamaño estimado</small><b data-stat-size>—</b><span class="est-pct" data-stat-pct hidden></span></div><div class="media-stat"><small>Resolución</small><b data-stat-resolution>—</b></div></div>
@@ -555,17 +588,19 @@
                     </div>
                     <div class="transcribe-player" data-media-player>
                       <audio id="transcribe-audio" preload="metadata"></audio>
-                      <div class="transcribe-wave" id="transcribe-wave" role="slider" tabindex="0" aria-label="Posición del audio" aria-valuemin="0" aria-valuemax="0" aria-valuenow="0" hidden>
-                        <canvas aria-hidden="true"></canvas>
-                        <div class="trim-playhead" data-wave-playhead></div>
-                      </div>
-                      <div class="trim-ruler transcribe-ruler" id="transcribe-ruler" aria-hidden="true" hidden></div>
                       <div class="trim-transport">
                         <button class="trim-play" id="transcribe-play" type="button" aria-label="Reproducir" disabled><svg class="icon icon-solid" viewBox="0 0 24 24" aria-hidden="true"><path id="transcribe-play-icon" d="m8 5 11 7-11 7Z"/></svg></button>
                         <span class="trim-clock" id="transcribe-clock">00:00 / 00:00</span>
-                        <input class="media-seek" id="transcribe-range" data-transcript-control type="range" min="0" max="0" step="0.1" value="0" aria-label="Posición del audio" disabled>
+                        <span class="trim-spacer"></span>
                         <button class="trim-icon-button" type="button" data-trim-mute aria-label="Silenciar" aria-pressed="false"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9ZM16 9a4 4 0 0 1 0 6M18.5 6.5a8 8 0 0 1 0 11"/></svg></button>
                         <input class="trim-volume" data-transcript-control data-trim-volume type="range" min="0" max="100" value="80" aria-label="Volumen">
+                      </div>
+                      <div class="trim-timeline">
+                        <div class="trim-track is-seek" id="transcribe-wave" role="slider" tabindex="0" aria-label="Posición del audio" aria-valuemin="0" aria-valuemax="0" aria-valuenow="0">
+                          <canvas aria-hidden="true"></canvas>
+                          <div class="trim-playhead" data-wave-playhead></div>
+                        </div>
+                        <div class="trim-ruler" id="transcribe-ruler" aria-hidden="true" hidden></div>
                       </div>
                     </div>
                   </div>
@@ -622,6 +657,7 @@
               <button class="secondary-button progress-cancel" id="job-cancel" type="button" hidden>Cancelar</button>
             </div>
             <div class="result-row"><span>Formato</span><b id="result-format">—</b></div>
+            <div class="result-row" id="result-metadata-row" hidden><span>Metadatos</span><b id="result-metadata">—</b></div>
             <div class="result-row"><span id="result-detail-label">Estado</span><b id="result-detail">Esperando archivos</b></div>
             <div id="transcribe-details" hidden>
               <div class="result-row"><span>Idioma</span><b id="transcribe-language">—</b></div>
@@ -711,7 +747,7 @@
           <ul class="compare-list" aria-label="Qué cambia">
             <li>
               <span class="compare-icon"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V4m-5 5 5-5 5 5M4 16v4h16v-4"/></svg></span>
-              <span><strong>Al arrastrar</strong><small>Se sube una copia del archivo antes de procesarlo. La onda de audio solo se dibuja hasta 64 MiB.</small></span>
+              <span><strong>Al arrastrar</strong><small>Se sube una copia del archivo antes de procesarlo. En Recortar audio y Transcribir, el audio se sube al soltarlo para dibujar su onda.</small></span>
             </li>
             <li>
               <span class="compare-icon"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h6l2 2h10v10H3z"/></svg></span>

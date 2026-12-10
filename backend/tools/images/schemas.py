@@ -15,3 +15,4 @@ class ImageOptions(BaseModel):
     width: int = Field(default=1024, ge=1, le=8192)
     height: int = Field(default=1024, ge=1, le=8192)
     keep_aspect: bool = True
+    strip_metadata: bool = True

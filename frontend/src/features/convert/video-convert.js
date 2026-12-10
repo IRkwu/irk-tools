@@ -1,4 +1,5 @@
 import { fileExtension } from './audio-convert.js';
+import { metadataSuffix } from '../../shared/metadata-texts.js';
 
 export const CONVERT_VIDEO_EXTENSIONS = ['mp4', 'm4v', 'mov', 'mkv', 'webm', 'avi'];
 
@@ -28,7 +29,7 @@ export function validateVideoFile(file, maxBytes) {
 }
 
 export function collectConvertVideoOptions(form) {
-  return { format: form.elements.format.value, quality: form.elements.quality.value };
+  return { format: form.elements.format.value, quality: form.elements.quality.value, strip_metadata: form.elements.strip_metadata?.checked ?? true };
 }
 
 export function copyState(format, info) {
@@ -72,12 +73,12 @@ export function videoOutputName(name, format) {
   return name ? `${name.replace(/\.[^.]+$/, '')}.${format}` : 'Archivo de salida';
 }
 
-export function videoOutputDetail(format, quality, state, info) {
+export function videoOutputDetail(format, quality, state, info, strip = true) {
   const spec = findFormat(format);
   const data = info ?? {};
   const codecs = quality === 'copy'
     ? state === 'yes' ? `Copia directa de ${codecSummary(data)}` : 'Sin recodificar si el video lo permite'
     : `${ENCODED[spec.id]} · Calidad ${quality === 'medium' ? 'media' : 'alta'}`;
   const resolution = resolutionLabel(data.width, data.height);
-  return [spec.name, codecs, resolution === '—' ? '' : resolution].filter(Boolean).join(' · ');
+  return [spec.name, codecs, resolution === '—' ? '' : resolution, metadataSuffix(strip)].filter(Boolean).join(' · ');
 }

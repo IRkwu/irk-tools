@@ -63,6 +63,43 @@ def _audio_codecs(streams: list[Any]) -> list[str]:
     ]
 
 
+_FOUND_KEYS: dict[str, frozenset[str]] = {
+    "location": frozenset({"location", "location-eng", "com.apple.quicktime.location.iso6709"}),
+    "device": frozenset({
+        "make", "model", "com.apple.quicktime.make", "com.apple.quicktime.model",
+        "com.android.manufacturer", "com.android.model",
+    }),
+    "date": frozenset({"creation_time", "date", "com.apple.quicktime.creationdate"}),
+    "author": frozenset({"artist", "author", "album_artist", "composer", "copyright"}),
+    "title": frozenset({"title", "album", "comment", "description"}),
+    "software": frozenset({"encoder", "software", "com.apple.quicktime.software"}),
+}
+_BARE_ENCODERS = frozenset({"lavf", "lavc"})
+
+
+def _tag_names(metadata: dict[str, Any]) -> set[str]:
+    streams = metadata.get("streams")
+    sources = [metadata.get("format"), *(streams if isinstance(streams, list) else [])]
+    names: set[str] = set()
+    for source in sources:
+        tags = source.get("tags") if isinstance(source, dict) else None
+        if not isinstance(tags, dict):
+            continue
+        for key, value in tags.items():
+            if not isinstance(key, str) or not isinstance(value, str) or not value.strip():
+                continue
+            name = key.casefold()
+            if name == "encoder" and value.strip().casefold() in _BARE_ENCODERS:
+                continue
+            names.add(name)
+    return names
+
+
+def metadata_found(metadata: dict[str, Any]) -> list[str]:
+    names = _tag_names(metadata)
+    return [category for category, keys in _FOUND_KEYS.items() if names & keys]
+
+
 def summarize_media(metadata: dict[str, Any]) -> dict[str, Any]:
     streams = metadata.get("streams")
     streams = streams if isinstance(streams, list) else []
@@ -82,4 +119,5 @@ def summarize_media(metadata: dict[str, Any]) -> dict[str, Any]:
         "audio_bitrate": _positive_int(audio.get("bit_rate")),
         "video_codec": _codec(video),
         "audio_codecs": _audio_codecs(streams),
+        "metadata_found": metadata_found(metadata),
     }

@@ -2,6 +2,7 @@ import { clock } from '../../shared/time.js';
 import { parseTime } from './media.js';
 import { captureFrames } from './trim-media.js';
 import { loadPeaks } from '../../shared/waveform.js';
+import { drawPeaks, renderRuler as drawRuler } from '../../shared/wave-track.js';
 import { bindVolumeControls } from '../../shared/media-controls.js';
 import { bindTimecodeField } from './timecode-field.js';
 import {
@@ -12,8 +13,7 @@ import {
   moveSelection,
   outputDuration,
   previewStart,
-  previewStep,
-  rulerTicks
+  previewStep
 } from './trim-logic.js';
 
 const FRAME_COUNT = 16;
@@ -79,6 +79,14 @@ export function createTrimEditor({ form, media, onSelectionChange, onPlayError }
   }
 
   function draw() {
+    if (!isVideo) {
+      const isDelete = mode() === 'delete';
+      drawPeaks(canvas, duration ? peaks : null, fraction => {
+        const time = fraction * duration;
+        return isDelete !== (time >= selection.start && time <= selection.end);
+      });
+      return;
+    }
     const box = canvas.getBoundingClientRect();
     if (!box.width || !box.height) return;
     const ratio = window.devicePixelRatio || 1;
@@ -91,8 +99,7 @@ export function createTrimEditor({ form, media, onSelectionChange, onPlayError }
     const context = canvas.getContext('2d');
     context.setTransform(ratio, 0, 0, ratio, 0, 0);
     context.clearRect(0, 0, box.width, box.height);
-    if (isVideo) drawFrames(context, box);
-    else drawWave(context, box);
+    drawFrames(context, box);
   }
 
   function drawFrames(context, box) {
@@ -101,31 +108,6 @@ export function createTrimEditor({ form, media, onSelectionChange, onPlayError }
     for (let index = 0; index < count; index += 1) {
       const frame = frames[Math.min(FRAME_COUNT - 1, Math.floor((index + 0.5) / count * FRAME_COUNT))];
       if (frame) context.drawImage(frame, index * frameWidth, 0, frameWidth - 1, box.height);
-    }
-  }
-
-  function drawWave(context, box) {
-    const styles = getComputedStyle(document.documentElement);
-    const kept = styles.getPropertyValue('--accent').trim();
-    const removed = styles.getPropertyValue('--dash').trim();
-    const middle = box.height / 2;
-    if (!peaks?.length || !duration) {
-      context.fillStyle = removed;
-      context.fillRect(0, middle - 1, box.width, 2);
-      return;
-    }
-    const count = Math.floor(box.width / 3);
-    const isDelete = mode() === 'delete';
-    for (let index = 0; index < count; index += 1) {
-      const first = Math.floor(index / count * peaks.length);
-      const last = Math.max(first + 1, Math.ceil((index + 1) / count * peaks.length));
-      let peak = 0;
-      for (let position = first; position < last && position < peaks.length; position += 1) peak = Math.max(peak, peaks[position]);
-      const time = (index + 0.5) / count * duration;
-      const inside = time >= selection.start && time <= selection.end;
-      context.fillStyle = isDelete !== inside ? kept : removed;
-      const barHeight = Math.max(2, peak * (box.height - 18));
-      context.fillRect(index * 3, middle - barHeight / 2, 2, barHeight);
     }
   }
 
@@ -190,12 +172,7 @@ export function createTrimEditor({ form, media, onSelectionChange, onPlayError }
   }
 
   function renderRuler() {
-    ruler.replaceChildren(...rulerTicks(duration).map(time => {
-      const tick = document.createElement('span');
-      tick.style.left = `${time / duration * 100}%`;
-      tick.textContent = clock(time);
-      return tick;
-    }));
+    drawRuler(ruler, duration);
   }
 
   function runFrame() {

@@ -62,7 +62,7 @@ export function createConvertVideoControls({ form, clock, formatBytes }) {
     const reduction = entry ? reductionPercent(bytes, entry.file.size) : '';
     form.querySelector('[data-output-badge]').textContent = spec.name;
     form.querySelector('[data-output-name]').textContent = videoOutputName(entry?.file.name ?? null, format);
-    form.querySelector('[data-output-detail]').textContent = entry ? videoOutputDetail(format, quality, state, details) : EMPTY_DETAIL;
+    form.querySelector('[data-output-detail]').textContent = entry ? videoOutputDetail(format, quality, state, details, form.elements.strip_metadata.checked) : EMPTY_DETAIL;
     form.querySelector('[data-stat-duration]').textContent = entry && details.duration > 0 ? clock(details.duration) : '—';
     form.querySelector('[data-stat-size]').textContent = bytes ? `≈ ${formatBytes(bytes)}` : '—';
     pct.textContent = reduction;
