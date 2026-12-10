@@ -19,6 +19,7 @@ class ConvertAudioOptions(BaseModel):
     format: Literal["mp3", "m4a", "opus", "flac", "wav"] = "mp3"
     quality: Literal["vbr", "320", "256", "192", "128", "96", "48"] | None = None
     channels: Literal["original", "mono", "stereo"] = "original"
+    strip_metadata: bool = True
 
     @model_validator(mode="after")
     def _quality_matches_format(self) -> "ConvertAudioOptions":

@@ -1,3 +1,4 @@
+import { metadataSuffix } from '../../shared/metadata-texts.js';
 export const MAX_CONVERT_AUDIOS = 20;
 export const MAX_CONVERT_AUDIO_BYTES = 1024 ** 3;
 export const MAX_CONVERT_AUDIO_BATCH_BYTES = 2 * 1024 ** 3;
@@ -61,8 +62,9 @@ export function validateAudioFiles(files, existingCount, existingBytes) {
 export function collectConvertAudioOptions(form) {
   const format = form.elements.format.value;
   const channels = form.elements.channels.value;
+  const strip = form.elements.strip_metadata?.checked ?? true;
   const quality = findFormat(format).qualities.length ? form.elements.quality?.value : null;
-  return quality ? { format, quality, channels } : { format, channels };
+  return quality ? { format, quality, channels, strip_metadata: strip } : { format, channels, strip_metadata: strip };
 }
 
 export function estimateAudioBatchBytes(entries, format, quality, channels) {
@@ -84,14 +86,14 @@ export function audioBatchOutputName(names, format) {
   return 'audios.zip';
 }
 
-export function audioBatchDetail(count, format, quality, channels) {
+export function audioBatchDetail(count, format, quality, channels, strip = true) {
   if (!count) return EMPTY_DETAIL;
   const spec = findFormat(format);
   const qualityLabel = spec.qualities.find(item => item.id === quality)?.label
     ?? (spec.id === 'wav' ? 'Sin compresión · 16 bits' : 'Sin pérdida');
   const channelLabel = channels === 'mono' ? 'Mono' : channels === 'stereo' ? 'Estéreo' : '';
   const head = count === 1 ? `Audio ${spec.name}` : `${count} audios ${spec.name}`;
-  return [head, qualityLabel, channelLabel, count > 1 ? 'ZIP' : ''].filter(Boolean).join(' · ');
+  return [head, qualityLabel, channelLabel, count > 1 ? 'ZIP' : '', metadataSuffix(strip)].filter(Boolean).join(' · ');
 }
 
 export function audioActionLabel(count) {

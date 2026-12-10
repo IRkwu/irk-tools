@@ -6,6 +6,7 @@ from typing import Callable, Iterable
 from zipfile import ZIP_DEFLATED, ZipFile
 
 from PIL import Image, ImageOps, UnidentifiedImageError
+from PIL.PngImagePlugin import PngInfo
 
 from ...core.config import Settings
 from ...core.jobs import (
@@ -97,6 +98,45 @@ def _prepare_output(image: Image.Image, output_format: str) -> Image.Image:
     return image.convert("RGB")
 
 
+_ORIENTATION = 0x0112
+_PROFILE_MODES = {b"RGB ": {"RGB", "RGBA", "P"}, b"GRAY": {"L", "LA", "I", "I;16"}}
+
+
+def _color_profile(icc: object, mode: str) -> bytes | None:
+    if not isinstance(icc, bytes) or len(icc) < 20:
+        return None
+    return icc if mode in _PROFILE_MODES.get(icc[16:20], set()) else None
+
+
+def metadata_save_options(
+    source: Image.Image, prepared: Image.Image, output_format: str, strip: bool
+) -> dict[str, object]:
+    extra: dict[str, object] = {}
+    prepared.info.pop("icc_profile", None)
+    prepared.info.pop("comment", None)
+    icc = _color_profile(source.info.get("icc_profile"), prepared.mode)
+    if icc:
+        extra["icc_profile"] = icc
+    if strip:
+        return extra
+    comment = source.info.get("comment")
+    if output_format == "JPEG" and isinstance(comment, bytes) and comment:
+        extra["comment"] = comment
+    exif = source.getexif()
+    if len(exif):
+        if _ORIENTATION in exif:
+            exif[_ORIENTATION] = 1
+        extra["exif"] = exif.tobytes()
+    texts = getattr(source, "text", None)
+    if output_format == "PNG" and isinstance(texts, dict) and texts:
+        info = PngInfo()
+        for key, value in texts.items():
+            if isinstance(key, str) and isinstance(value, str):
+                info.add_text(key, value)
+        extra["pnginfo"] = info
+    return extra
+
+
 def _safe_error(safe_name: str, detail: str = "No se pudo procesar") -> ProcessingError:
     return ProcessingError(f"{detail} la imagen {safe_name}.")
 
@@ -155,7 +195,9 @@ def process_images(
                         _check_size(resized.size, limits, output_name)
                         prepared = _prepare_output(resized, output_format)
                         try:
-                            save_options: dict[str, int] = {}
+                            save_options = metadata_save_options(
+                                decoded, prepared, output_format, options.strip_metadata
+                            )
                             if output_format in {"JPEG", "WEBP"}:
                                 save_options["quality"] = options.quality
                             prepared.save(output_path, format=output_format, **save_options)

@@ -1,4 +1,5 @@
 import { createOptionPicker } from '../../shared/option-picker.js';
+import { metadataSuffix } from '../../shared/metadata-texts.js';
 import { IMAGE_FORMATS, estimateImageBytes, formatBytes, imageOutputName } from './images.js';
 
 function node(tag, className, text) {
@@ -128,6 +129,7 @@ export function createImagesTool({ form }) {
     const parts = [entries.length ? `${entries.length} ${entries.length === 1 ? 'imagen' : 'imágenes'} en ${format.name}` : 'Una imagen o un ZIP con el lote'];
     if (format.id !== 'png') parts.push(`Calidad ${options.quality} %`);
     parts.push(options.size_mode === 'scale' ? `Escala ${options.scale} %` : 'Tamaño original');
+    parts.push(metadataSuffix(options.strip_metadata !== false));
     outputDetail.textContent = parts.join(' · ');
     const measured = entries.filter(entry => entry.width && entry.height);
     const showsSelected = Boolean(selected && selected.width);

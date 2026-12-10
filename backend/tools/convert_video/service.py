@@ -11,6 +11,7 @@ from ...shared.ffmpeg import (
     _ignore_progress,
     _run_output,
     _used_names,
+    metadata_args,
     validate_convert_video_source,
 )
 from .schemas import ConvertVideoOptions
@@ -114,6 +115,7 @@ def convert_video(
         "-protocol_whitelist", "file,pipe",
         "-f", demuxer, "-i", str(source_path),
         *codec_arguments(options.format, quality, copying, video_codec, demuxer == "matroska"),
+        *metadata_args(options.strip_metadata),
         str(output),
     ]
     _run_output(

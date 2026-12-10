@@ -13,6 +13,7 @@ from ...shared.ffmpeg import (
     _progress_clock,
     _run_output,
     _used_names,
+    metadata_args,
     validate_convert_audio_source,
 )
 from .schemas import ConvertAudioOptions
@@ -106,6 +107,7 @@ def convert_audios(
             "-map", "0:a:0", "-vn",
             *codec_args(options, _first_audio_codec(metadata)),
             *channel_args(options),
+            *metadata_args(options.strip_metadata),
             str(output),
         ]
         _run_output(

@@ -29,6 +29,9 @@ import { collectConvertVideoOptions, validateVideoFile } from './features/conver
 import { createAudioBatch, measureDuration } from './features/convert/audio-batch.js';
 import { createConvertAudioControls } from './features/convert/audio-controls.js';
 import { createConvertVideoControls } from './features/convert/video-controls.js';
+import { scanMetadata } from './shared/metadata-scan.js';
+import { mediaInfoSummary, metadataRow, summarizeScans } from './shared/metadata-texts.js';
+import { createMetadataCard } from './shared/metadata-card.js';
 
 const TOOL_INFO = {
   images: {
@@ -105,15 +108,15 @@ const localStore = (() => { try { return localStorage; } catch { return null; } 
 
 const state = {
   images: {
-    files: [], options: { format: 'png', quality: 85, size_mode: 'original', scale: 50 }, result: null, error: '', errorTone: 'error'
+    files: [], options: { format: 'png', quality: 85, size_mode: 'original', scale: 50, strip_metadata: true }, result: null, error: '', errorTone: 'error'
   },
   audio: { files: [], options: { format: 'mp3', quality: 'vbr' }, result: null, error: '', errorTone: 'error' },
   trim: { files: [], options: { start: 0, end: null }, result: null, error: '', errorTone: 'error' },
   compress: { files: [], options: { mode: 'quality', quality: 'medium', resolution: 'original', fps: 'original', remove_audio: false }, result: null, error: '', errorTone: 'error' },
   trim_audio: { files: [], options: { start: 0, end: null }, result: null, error: '', errorTone: 'error' },
   transcribe: { files: [], options: { model: 'small', language: 'es', skip_silence: true }, result: null, error: '', errorTone: 'error' },
-  convert_audio: { files: [], options: { format: 'mp3', quality: 'vbr', channels: 'original' }, result: null, error: '', errorTone: 'error' },
-  convert_video: { files: [], options: { format: 'mp4', quality: 'copy' }, result: null, error: '', errorTone: 'error' },
+  convert_audio: { files: [], options: { format: 'mp3', quality: 'vbr', channels: 'original', strip_metadata: true }, result: null, error: '', errorTone: 'error' },
+  convert_video: { files: [], options: { format: 'mp4', quality: 'copy', strip_metadata: true }, result: null, error: '', errorTone: 'error' },
   activeJob: null,
   activeTool: KIND_TOOLS[readConvertKind(localStore)],
   view: 'tools'
@@ -129,6 +132,7 @@ const audioControls = createAudioControls({ form: forms.get('audio'), clock, for
 const compressControls = createCompressControls({ form: forms.get('compress'), clock, formatBytes });
 const convertAudioControls = createConvertAudioControls({ form: forms.get('convert_audio'), clock, formatBytes });
 const convertVideoControls = createConvertVideoControls({ form: forms.get('convert_video'), clock, formatBytes });
+const metaCards = new Map(['images', 'convert_audio', 'convert_video'].map(tool => [tool, createMetadataCard({ root: forms.get(tool).querySelector('[data-meta-card]') })]));
 const audioBatch = createAudioBatch({
   list: document.querySelector('#convert_audio-list'),
   player: document.querySelector('#convert-audio-player'),
@@ -251,6 +255,19 @@ function releaseEntry(entry) {
   }
 }
 
+function scanEntry(tool, entry) {
+  entry.scan = null;
+  scanMetadata(entry.file)
+    .then(result => { entry.scan = result; }, () => { entry.scan = { error: true }; })
+    .then(() => { if (state[tool].files.includes(entry)) render(); });
+}
+
+function metadataSummary(tool) {
+  const files = state[tool].files;
+  if (tool !== 'convert_video') return summarizeScans(files.map(entry => entry.scan ?? null));
+  return mediaInfoSummary(files[0]);
+}
+
 function clearResult(tool) {
   state[tool].result = null;
 }
@@ -262,7 +279,8 @@ function readRawOptions(tool) {
       format: form.elements.format.value,
       quality: form.elements.quality.value,
       size_mode: form.elements.resize.checked ? 'scale' : 'original',
-      scale: form.elements.scale.value
+      scale: form.elements.scale.value,
+      strip_metadata: form.elements.strip_metadata.checked
     };
   } else if (tool === 'audio') {
     state.audio.options = collectAudioOptions(form);
@@ -414,6 +432,13 @@ function renderGenericSummary() {
   const detail = document.querySelector('#result-detail');
   const note = document.querySelector('#result-note');
   const download = document.querySelector('#download-link');
+  const metadataRowElement = document.querySelector('#result-metadata-row');
+  metadataRowElement.hidden = !CONVERT_TOOLS.has(tool);
+  const optionsUnknown = result ? result.resumed === true : state.activeJob?.tool === tool && state.activeJob.resumed === true;
+  document.querySelector('#result-metadata').textContent = metadataRow(
+    Boolean(result) || selected.length > 0 || state.activeJob?.tool === tool,
+    optionsUnknown ? null : toolState.options.strip_metadata !== false
+  );
 
   if (result) {
     badge.textContent = resultExtension(result.filename);
@@ -517,12 +542,20 @@ async function loadMediaInfo(tool, entry) {
   infoRequests.set(tool, controller);
   try {
     entry.info = await fetchLocalInfo(tool, entry.localToken, controller.signal);
-  } catch {
+  } catch (error) {
+    if (error?.name !== 'AbortError' && state[tool].files[0] === entry) {
+      entry.infoFailed = true;
+      render();
+    }
     return;
   } finally {
     if (infoRequests.get(tool) === controller) infoRequests.delete(tool);
   }
-  if (!entry.info || typeof entry.info !== 'object') return;
+  if (!entry.info || typeof entry.info !== 'object') {
+    entry.infoFailed = true;
+    if (state[tool].files[0] === entry) render();
+    return;
+  }
   entry.width ??= entry.info.width;
   entry.height ??= entry.info.height;
   if (state[tool].files[0] === entry) {
@@ -567,7 +600,8 @@ function imageSummaryOptions(form) {
     format: form.elements.format.value,
     quality: Number(form.elements.quality.value),
     size_mode: form.elements.resize.checked ? 'scale' : 'original',
-    scale: Number(form.elements.scale.value)
+    scale: Number(form.elements.scale.value),
+    strip_metadata: form.elements.strip_metadata.checked
   };
 }
 
@@ -614,6 +648,7 @@ function render() {
   convertVideoControls.setDisabled(Boolean(active));
   convertAudioControls.render(state.convert_audio.files);
   ['audio', 'trim', 'trim_audio', 'compress', 'convert_video'].forEach(renderMediaDetails);
+  metaCards.forEach((card, key) => card.render(forms.get(key).elements.strip_metadata.checked, metadataSummary(key), state[key].files.length));
   renderCompressProblem();
   transcribeTool.render(active);
   if (active) {
@@ -690,13 +725,18 @@ function addFiles(tool, fileList) {
   if (tool === 'images') {
     const existingBytes = toolState.files.reduce((total, entry) => total + entry.file.size, 0);
     ({ accepted, errors } = validateImageFiles(files, toolState.files.length, existingBytes));
-    accepted.forEach(file => toolState.files.push(makeEntry(file, true)));
+    accepted.forEach(file => {
+      const entry = makeEntry(file, true);
+      toolState.files.push(entry);
+      scanEntry('images', entry);
+    });
   } else if (tool === 'convert_audio') {
     const existingBytes = toolState.files.reduce((total, entry) => total + entry.file.size, 0);
     ({ accepted, errors } = validateAudioFiles(files, toolState.files.length, existingBytes));
     accepted.forEach(file => {
       const entry = makeEntry(file, true);
       toolState.files.push(entry);
+      scanEntry('convert_audio', entry);
       measureDuration(entry, () => {
         if (!state.convert_audio.files.includes(entry)) return;
         renderFileList('convert_audio');
@@ -926,7 +966,8 @@ async function followJob(operation) {
       : {
         filename: completed.filename,
         download_url: completed.download_url,
-        message: completed.message || 'Archivo listo para descargar.'
+        message: completed.message || 'Archivo listo para descargar.',
+        resumed: operation.resumed === true
       };
     toolState.error = '';
   }

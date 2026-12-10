@@ -72,7 +72,7 @@ export function createConvertAudioControls({ form, clock, formatBytes }) {
       : '';
     form.querySelector('[data-output-badge]').textContent = spec.name;
     form.querySelector('[data-output-name]').textContent = audioBatchOutputName(entries.map(entry => entry.file.name), format);
-    form.querySelector('[data-output-detail]').textContent = audioBatchDetail(count, format, quality, channels);
+    form.querySelector('[data-output-detail]').textContent = audioBatchDetail(count, format, quality, channels, form.elements.strip_metadata.checked);
     form.querySelector('[data-stat-duration]').textContent = totalDuration ? clock(totalDuration) : '—';
     form.querySelector('[data-stat-size]').textContent = bytes ? `≈ ${formatBytes(bytes)}` : '—';
     pct.textContent = reduction;
