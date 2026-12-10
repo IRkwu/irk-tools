@@ -1,7 +1,6 @@
 export const MIN_SELECTION_SECONDS = 0.1;
 export const MIN_OUTPUT_SECONDS = 0.5;
 const SEEK_TOLERANCE_SECONDS = 0.05;
-const RULER_STEPS = [1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 1800, 3600, 7200];
 
 function clamp(value, minimum, maximum) {
   return Math.min(maximum, Math.max(minimum, value));
@@ -52,11 +51,4 @@ export function formatTimecode(seconds) {
   const rest = Math.floor(total / 1000) % 60;
   const pad = value => String(value).padStart(2, '0');
   return `${pad(hours)}:${pad(minutes)}:${pad(rest)}.${String(total % 1000).padStart(3, '0')}`;
-}
-
-export function rulerTicks(duration, maximum = 7) {
-  const step = RULER_STEPS.find(value => value >= duration / maximum) ?? RULER_STEPS.at(-1);
-  const ticks = [];
-  for (let time = 0; time < duration - step / 4; time += step) ticks.push(time);
-  return ticks;
 }

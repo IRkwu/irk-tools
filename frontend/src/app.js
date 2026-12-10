@@ -13,7 +13,7 @@ import { createAudioControls } from './features/media/audio-controls.js';
 import { createCompressControls } from './features/media/compress-controls.js';
 import { collectCompressOptions } from './features/media/compress-options.js';
 import { clock } from './shared/time.js';
-import { isRemoteClient } from './shared/client-mode.js';
+import { isRemoteClient, uploadsOnAdd } from './shared/client-mode.js';
 import { uploadInChunks } from './shared/chunked-upload.js';
 import { REMOTE_HINTS, UPLOAD_WAIT_MESSAGE, hintId, uploadMeta } from './shared/remote-texts.js';
 import { createJobProgress } from './shared/job-progress.js';
@@ -316,7 +316,7 @@ function setError(tool, message, invalidNames = [], tone = 'error') {
 function entryMeta(entry, tool) {
   const details = [formatBytes(entry.file.size)];
   if (entry.width && entry.height) details.unshift(`${entry.width} × ${entry.height} px`);
-  if (tool === 'transcribe' && entry.duration > 0) details.push(clock(entry.duration));
+  if ((tool === 'transcribe' || tool === 'trim_audio') && entry.duration > 0) details.push(clock(entry.duration));
   return details.join(' · ');
 }
 
@@ -757,7 +757,7 @@ function addFiles(tool, fileList) {
       if (tool === 'transcribe') transcribeTool.setAudio(entry.url, entry);
       if (playerPreviews.has(tool)) resetPlayerPreview(tool, entry.url);
       if (previewControllers.has(tool)) loadMediaInfo(tool, entry);
-      if (remoteClient && NATIVE_PICKER_TOOLS.has(tool)) startUpload(tool, entry);
+      if (uploadsOnAdd(tool, remoteClient, NATIVE_PICKER_TOOLS)) startUpload(tool, entry);
     }
   }
   if (accepted.length) clearResult(tool);

@@ -588,17 +588,19 @@
                     </div>
                     <div class="transcribe-player" data-media-player>
                       <audio id="transcribe-audio" preload="metadata"></audio>
-                      <div class="transcribe-wave" id="transcribe-wave" role="slider" tabindex="0" aria-label="Posición del audio" aria-valuemin="0" aria-valuemax="0" aria-valuenow="0" hidden>
-                        <canvas aria-hidden="true"></canvas>
-                        <div class="trim-playhead" data-wave-playhead></div>
-                      </div>
-                      <div class="trim-ruler transcribe-ruler" id="transcribe-ruler" aria-hidden="true" hidden></div>
                       <div class="trim-transport">
                         <button class="trim-play" id="transcribe-play" type="button" aria-label="Reproducir" disabled><svg class="icon icon-solid" viewBox="0 0 24 24" aria-hidden="true"><path id="transcribe-play-icon" d="m8 5 11 7-11 7Z"/></svg></button>
                         <span class="trim-clock" id="transcribe-clock">00:00 / 00:00</span>
-                        <input class="media-seek" id="transcribe-range" data-transcript-control type="range" min="0" max="0" step="0.1" value="0" aria-label="Posición del audio" disabled>
+                        <span class="trim-spacer"></span>
                         <button class="trim-icon-button" type="button" data-trim-mute aria-label="Silenciar" aria-pressed="false"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9ZM16 9a4 4 0 0 1 0 6M18.5 6.5a8 8 0 0 1 0 11"/></svg></button>
                         <input class="trim-volume" data-transcript-control data-trim-volume type="range" min="0" max="100" value="80" aria-label="Volumen">
+                      </div>
+                      <div class="trim-timeline">
+                        <div class="trim-track is-seek" id="transcribe-wave" role="slider" tabindex="0" aria-label="Posición del audio" aria-valuemin="0" aria-valuemax="0" aria-valuenow="0">
+                          <canvas aria-hidden="true"></canvas>
+                          <div class="trim-playhead" data-wave-playhead></div>
+                        </div>
+                        <div class="trim-ruler" id="transcribe-ruler" aria-hidden="true" hidden></div>
                       </div>
                     </div>
                   </div>
@@ -745,7 +747,7 @@
           <ul class="compare-list" aria-label="Qué cambia">
             <li>
               <span class="compare-icon"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V4m-5 5 5-5 5 5M4 16v4h16v-4"/></svg></span>
-              <span><strong>Al arrastrar</strong><small>Se sube una copia del archivo antes de procesarlo. La onda de audio solo se dibuja hasta 64 MiB.</small></span>
+              <span><strong>Al arrastrar</strong><small>Se sube una copia del archivo antes de procesarlo. En Recortar audio y Transcribir, el audio se sube al soltarlo para dibujar su onda.</small></span>
             </li>
             <li>
               <span class="compare-icon"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h6l2 2h10v10H3z"/></svg></span>
