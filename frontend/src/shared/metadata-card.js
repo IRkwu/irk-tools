@@ -1,3 +1,4 @@
+import { SAME_LOCKED_DETAIL } from './same-format.js';
 import { foundPills, foundStatus, foundTitle, stripDetail } from './metadata-texts.js';
 
 const SVG = 'http://www.w3.org/2000/svg';
@@ -20,6 +21,7 @@ function pinIcon() {
 export function createMetadataCard({ root }) {
   const kind = root.dataset.metaCard;
   const detail = root.querySelector('.switch-copy small');
+  const input = root.querySelector('input[name="strip_metadata"]');
   const found = root.querySelector('[data-meta-found]');
   const title = root.querySelector('[data-meta-title]');
   const status = root.querySelector('[data-meta-status]');
@@ -36,8 +38,12 @@ export function createMetadataCard({ root }) {
   }
 
   return {
-    render(strip, summary, count) {
-      detail.textContent = stripDetail(kind, strip);
+    render(strip, summary, count, locked = false) {
+      detail.textContent = locked ? SAME_LOCKED_DETAIL : stripDetail(kind, strip);
+      if (locked) {
+        input.checked = true;
+        input.disabled = true;
+      }
       found.hidden = summary.state === 'none';
       title.textContent = foundTitle(kind, count);
       const line = foundStatus(summary);

@@ -24,6 +24,8 @@ MEDIA_TYPES = {
     "opus": "audio/ogg",
     "flac": "audio/flac",
     "wav": "audio/wav",
+    "ogg": "audio/ogg",
+    "aac": "audio/aac",
 }
 ARCHIVE_NAME = "audios.zip"
 _CHANNELS = {"mono": ["-ac", "1"], "stereo": ["-ac", "2"]}
@@ -47,6 +49,10 @@ def codec_args(options: ConvertAudioOptions, source_codec: str | None) -> list[s
 
 def channel_args(options: ConvertAudioOptions) -> list[str]:
     return _CHANNELS.get(options.channels, [])
+
+
+def same_format_args(extension: str) -> list[str]:
+    return ["-c:a", "copy", *(["-movflags", "+faststart"] if extension == "m4a" else [])]
 
 
 def _first_audio_codec(metadata: dict[str, Any]) -> str | None:
@@ -99,14 +105,19 @@ def convert_audios(
     done = 0.0
     outputs: list[Path] = []
     for number, (source_path, display_name, metadata, duration, demuxer) in enumerate(sources, start=1):
-        output = work_dir / safe_output_name(display_name, options.format, used_names)
+        extension = Path(display_name).suffix[1:] if options.format == "same" else options.format
+        output = work_dir / safe_output_name(display_name, extension, used_names)
+        encoding = (
+            same_format_args(extension)
+            if options.format == "same"
+            else [*codec_args(options, _first_audio_codec(metadata)), *channel_args(options)]
+        )
         args = [
             "-nostdin", "-y", "-v", "error",
             "-protocol_whitelist", "file,pipe",
             "-f", demuxer, "-i", str(source_path),
             "-map", "0:a:0", "-vn",
-            *codec_args(options, _first_audio_codec(metadata)),
-            *channel_args(options),
+            *encoding,
             *metadata_args(options.strip_metadata),
             str(output),
         ]
@@ -123,7 +134,7 @@ def convert_audios(
         outputs.append(output)
         done += duration
     if len(outputs) == 1:
-        return Result(outputs[0], outputs[0].name, MEDIA_TYPES[options.format])
+        return Result(outputs[0], outputs[0].name, MEDIA_TYPES[outputs[0].suffix[1:]])
     archive_path = output_dir / ARCHIVE_NAME
     with ZipFile(archive_path, "w", compression=ZIP_STORED) as archive:
         for output in outputs:

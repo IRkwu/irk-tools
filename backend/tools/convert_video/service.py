@@ -21,6 +21,8 @@ MEDIA_TYPES = {
     "webm": "video/webm",
     "mov": "video/quicktime",
     "mkv": "video/x-matroska",
+    "m4v": "video/mp4",
+    "avi": "video/x-msvideo",
 }
 H264_CRF = {"high": 20, "medium": 24}
 VP9_CRF = {"high": 31, "medium": 36}
@@ -88,6 +90,48 @@ def codec_arguments(
     return args
 
 
+_FASTSTART = {"mp4", "m4v", "mov"}
+
+
+_FONT_TYPES = ("font/", "application/x-truetype-font", "application/x-font", "application/font", "application/vnd.ms-opentype")
+
+
+def font_attachments(metadata: dict[str, Any]) -> list[tuple[int, str, str]]:
+    fonts: list[tuple[int, str, str]] = []
+    for stream in metadata.get("streams") or []:
+        if not isinstance(stream, dict) or stream.get("codec_type") != "attachment":
+            continue
+        index = stream.get("index")
+        tags = stream.get("tags")
+        if not isinstance(index, int) or not isinstance(tags, dict):
+            continue
+        lowered = {str(key).casefold(): value for key, value in tags.items()}
+        raw_filename = lowered.get("filename")
+        filename = raw_filename.replace("/", "\\").rsplit("\\", 1)[-1] if isinstance(raw_filename, str) else ""
+        mimetype = lowered.get("mimetype")
+        if (
+            filename
+            and isinstance(mimetype, str)
+            and mimetype.casefold().startswith(_FONT_TYPES)
+        ):
+            fonts.append((index, filename, mimetype.split(";", 1)[0].strip()))
+    return fonts
+
+
+def same_format_arguments(extension: str, fonts: list[tuple[int, str, str]] | None = None) -> list[str]:
+    fonts = fonts or [] if extension == "mkv" else []
+    args = ["-map", "0:V", "-map", "0:a?", "-map", "0:s?"]
+    for index, _filename, _mimetype in fonts:
+        args += ["-map", f"0:{index}"]
+    args += ["-c", "copy"]
+    for position, (_index, filename, mimetype) in enumerate(fonts):
+        args += [f"-metadata:s:t:{position}", f"filename={filename}"]
+        args += [f"-metadata:s:t:{position}", f"mimetype={mimetype}"]
+    if extension in _FASTSTART:
+        args += ["-movflags", "+faststart"]
+    return args
+
+
 def convert_video(
     source: str | Path,
     original_filename: str | Path,
@@ -105,16 +149,23 @@ def convert_video(
         source, original_filename, limits, ffprobe
     )
     video_codec, audio_codecs = stream_codecs(metadata)
-    copying = options.quality == "copy" and can_copy(options.format, video_codec, audio_codecs)
+    same = options.format == "same"
+    extension = Path(display_name).suffix[1:] if same else options.format
+    copying = not same and options.quality == "copy" and can_copy(options.format, video_codec, audio_codecs)
     quality = "high" if options.quality == "copy" else options.quality
     output_dir = Path(destination).resolve()
     output_dir.mkdir(parents=True, exist_ok=True)
-    output = output_dir / safe_output_name(display_name, options.format, _used_names(output_dir))
+    output = output_dir / safe_output_name(display_name, extension, _used_names(output_dir))
+    encoding = (
+        same_format_arguments(extension, font_attachments(metadata))
+        if same
+        else codec_arguments(options.format, quality, copying, video_codec, demuxer == "matroska")
+    )
     args = [
         "-nostdin", "-y", "-v", "error",
         "-protocol_whitelist", "file,pipe",
         "-f", demuxer, "-i", str(source_path),
-        *codec_arguments(options.format, quality, copying, video_codec, demuxer == "matroska"),
+        *encoding,
         *metadata_args(options.strip_metadata),
         str(output),
     ]
@@ -128,5 +179,5 @@ def convert_video(
         duration,
         on_progress,
     )
-    message = FALLBACK_MESSAGE if options.quality == "copy" and not copying else None
-    return Result(output, output.name, MEDIA_TYPES[options.format], message=message)
+    message = FALLBACK_MESSAGE if not same and options.quality == "copy" and not copying else None
+    return Result(output, output.name, MEDIA_TYPES[extension], message=message)

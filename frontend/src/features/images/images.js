@@ -1,3 +1,5 @@
+import { sameNote } from '../../shared/same-format.js';
+
 const IMAGE_EXTENSIONS = new Set(['.png', '.jpg', '.jpeg', '.webp']);
 
 export const IMAGE_FORMATS = [
@@ -10,6 +12,7 @@ const FORMAT_FACTORS = { png: 0.95, webp: 0.34, jpg: 0.5 };
 
 export function estimateImageBytes(files, options) {
   const total = files.reduce((sum, file) => sum + file.size, 0);
+  if (options.format === 'same') return total;
   const quality = options.format === 'png' ? 1 : 0.35 + (options.quality / 100) * 0.9;
   const scale = options.size_mode === 'scale' ? (options.scale / 100) ** 2 : 1;
   return total * FORMAT_FACTORS[options.format] * quality * scale;
@@ -64,7 +67,8 @@ export function validateImageFiles(files, existingCount = 0, existingBytes = 0) 
 
 export function collectImageOptions(form) {
   const format = form.elements.format.value;
-  const sizeMode = form.elements.resize.checked ? 'scale' : 'original';
+  const same = format === 'same';
+  const sizeMode = !same && form.elements.resize.checked ? 'scale' : 'original';
   const quality = Number(form.elements.quality.value);
   const scale = Number(form.elements.scale.value);
   const options = {
@@ -72,7 +76,7 @@ export function collectImageOptions(form) {
     quality,
     size_mode: sizeMode,
     scale,
-    strip_metadata: form.elements.strip_metadata?.checked ?? true
+    strip_metadata: same || (form.elements.strip_metadata?.checked ?? true)
   };
   if (!Number.isInteger(options.quality) || options.quality < 10 || options.quality > 100) {
     throw new Error('La calidad debe ser un entero entre 10 % y 100 %.');
@@ -94,8 +98,15 @@ export function updateImageOptionVisibility(form) {
   scaleOutput.value = scale.value;
   quality.setAttribute('aria-valuetext', `${quality.value} %`);
   scale.setAttribute('aria-valuetext', `${scale.value} %`);
-  form.querySelector('#quality-group').hidden = format === 'png';
-  form.querySelector('#scale-fields').hidden = sizeMode !== 'scale';
+  const same = format === 'same';
+  form.querySelector('#quality-group').hidden = same || format === 'png';
+  form.querySelector('#image-resize-card').hidden = same;
+  form.querySelector('#scale-fields').hidden = same || sizeMode !== 'scale';
+  const note = form.querySelector('#image-same-note');
+  const [strong, rest] = sameNote('image');
+  note.hidden = !same;
+  note.querySelector('[data-same-strong]').textContent = strong;
+  note.querySelector('[data-same-rest]').textContent = rest;
   form.querySelector('#image-resize-detail').textContent = sizeMode === 'scale'
     ? `Escala ${scale.value} % · conserva la proporción`
     : 'Conserva el tamaño original';

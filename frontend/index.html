@@ -100,7 +100,7 @@
                     <label class="image-range-label" for="image-quality">Calidad <output id="image-quality-output" for="image-quality">85 %</output></label>
                     <input id="image-quality" name="quality" type="range" min="10" max="100" step="1" value="85" aria-describedby="images-error">
                   </div>
-                  <label class="switch-card image-block">
+                  <label class="switch-card image-block" id="image-resize-card">
                     <span class="switch-copy"><strong>Redimensionar</strong><small id="image-resize-detail">Conserva el tamaño original</small></span>
                     <input class="switch-input" type="checkbox" name="resize" role="switch" aria-describedby="image-resize-detail images-error">
                   </label>
@@ -122,6 +122,7 @@
                       </div>
                     </div>
                   </div>
+                  <p class="copy-note" id="image-same-note" role="status" hidden><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg><span><strong data-same-strong></strong><span data-same-rest></span></span></p>
                   <div class="meta-card" data-meta-card="image">
                     <label class="switch-card">
                       <span class="switch-copy"><strong>Quitar metadatos</strong><small id="images-strip-detail">Sin ubicación, cámara, fecha ni programa · Conserva el color</small></span>
@@ -187,7 +188,7 @@
                     <div class="quality-segments" id="convert-audio-quality-group" role="radiogroup" aria-labelledby="convert-audio-quality-label"></div>
                   </div>
                   <p class="field-hint audio-note" id="convert-audio-lossless-note" hidden></p>
-                  <div class="audio-quality">
+                  <div class="audio-quality" id="convert-audio-channels-block">
                     <p class="field-label" id="convert-audio-channels-label">Canales</p>
                     <div class="quality-segments" role="radiogroup" aria-labelledby="convert-audio-channels-label">
                       <label><input type="radio" name="channels" value="original" checked> Original<small>Sin cambios</small></label>
@@ -195,6 +196,7 @@
                       <label><input type="radio" name="channels" value="stereo"> Estéreo<small>2 canales</small></label>
                     </div>
                   </div>
+                  <p class="copy-note" id="convert-audio-same-note" role="status" hidden><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg><span><strong data-same-strong></strong><span data-same-rest></span></span></p>
                   <div class="meta-card" data-meta-card="audio">
                     <label class="switch-card">
                       <span class="switch-copy"><strong>Quitar metadatos</strong><small id="convert-audio-strip-detail">Sin ubicación, fecha, título, autor ni programa</small></span>
