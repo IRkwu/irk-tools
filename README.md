@@ -15,6 +15,23 @@ Convierte imágenes entre PNG, JPG y WebP, de una en una o por lotes. La galerí
 - **Descarga:** una imagen se descarga directamente y varias se entregan en un ZIP.
 - **Límites:** hasta 50 imágenes, 25 MiB por imagen, 250 MiB por lote, 8192 px por lado y 32 megapíxeles. No admite imágenes animadas.
 
+### Convertir audios
+
+Convierte audios MP3, M4A, WAV, FLAC, OGG, OPUS o AAC a MP3, M4A, OPUS, FLAC o WAV, de uno en uno o por lotes. Varios audios se entregan en un ZIP.
+
+- **Calidad:** MP3 en VBR alta, 320 o 192 kbps; M4A en 256, 192 o 128 kbps; OPUS en 128, 96 o 48 kbps. FLAC y WAV no tienen calidad que elegir. Un AAC que pasa a M4A se copia sin recodificar.
+- **Canales:** conserva los originales o pasa a mono o estéreo.
+- **Mismo formato:** solo quita los metadatos, sin recodificar ni perder calidad.
+- **Límites:** hasta 20 audios, 1 GiB por archivo y 2 GiB por lote.
+
+### Convertir videos
+
+Convierte un video MP4, M4V, MOV, MKV, WebM o AVI a MP4, WebM, MOV o MKV.
+
+- **Calidad:** «Sin recodificar» copia las pistas cuando el formato de destino las admite, y es lo más rápido; si no las admite, recodifica en calidad alta. «Alta» y «Media» recodifican con H.264 y AAC (MP4, MOV y MKV) o con VP9 y Opus (WebM).
+- **Mismo formato:** solo quita los metadatos, sin recodificar.
+- **Límite:** hasta 75 GiB por archivo.
+
 ### Extraer audio
 
 Extrae la primera pista de audio de un video MP4, M4V, MOV, MKV, WebM o AVI y la guarda como MP3, M4A, OPUS, FLAC o WAV. MP3 ofrece calidad alta variable (VBR), 320 kbps o 192 kbps; M4A, 256, 192 o 128 kbps; OPUS, 128, 96 o 48 kbps. FLAC y WAV no tienen calidad que elegir. Acepta archivos de hasta 75 GiB.
@@ -24,6 +41,24 @@ Extrae la primera pista de audio de un video MP4, M4V, MOV, MKV, WebM o AVI y la
 Guarda un fragmento de un video MP4, M4V, MOV, MKV, WebM o AVI a partir de un inicio y un fin, escritos en segundos o como `HH:MM:SS.mmm`. Antes de procesarlo se puede reproducir la selección.
 
 El resultado se recodifica en el mismo formato que el original: H.264 y AAC en MP4, M4V, MOV y MKV; VP9 y Opus en WebM; H.264 y MP3 en AVI. Esto hace que el corte sea preciso y compatible, aunque tarda más que copiar el video sin recodificar. Acepta archivos de hasta 75 GiB.
+
+### Comprimir video
+
+Reduce el peso de un video MP4, M4V, MOV, MKV, WebM o AVI y lo guarda en el mismo formato que el original, con los mismos códecs que Recortar video.
+
+- **Por calidad:** alta, media (recomendada) o baja. El peso final depende del contenido del video.
+- **Por tamaño:** se indica el tamaño objetivo y el video se codifica en dos pasadas para no superarlo.
+- **Resolución y fotogramas:** conserva los originales o baja a 1080p, 720p, 480p o 360p, y a 30 o 24 fps.
+- **Audio:** se puede quitar.
+
+Acepta archivos de hasta 75 GiB.
+
+### Cambiar velocidad
+
+Acelera o ralentiza un video o un audio entre 0,25× y 4× y lo guarda en el mismo formato que el original. Antes de procesarlo se puede escuchar o ver el resultado a la nueva velocidad.
+
+- **Videos:** MP4, M4V, MOV, MKV, WebM o AVI, de hasta 75 GiB. El audio puede conservar el tono, seguir la velocidad (más agudo o más grave) o quitarse.
+- **Audios:** MP3, WAV, M4A, FLAC, OGG, OPUS o AAC, de hasta 5 GiB. El audio puede conservar el tono o seguir la velocidad.
 
 ### Recortar audio
 
