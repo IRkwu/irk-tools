@@ -12,6 +12,10 @@ import { estimateMp3Bytes, estimateTrimVideoBytes, trimAudioOutputDetail, videoO
 import { createAudioControls } from './features/media/audio-controls.js';
 import { createCompressControls } from './features/media/compress-controls.js';
 import { collectCompressOptions } from './features/media/compress-options.js';
+import { createSpeedControls } from './features/media/speed-controls.js';
+import { AUDIO_EXTENSION_MESSAGE, audioExtension, collectSpeedAudioOptions, collectSpeedOptions } from './features/media/speed-options.js';
+import { SPEED_KIND_TOOLS, SPEED_TOOLS, readSpeedKind, speedKindOfTool, writeSpeedKind } from './features/media/speed-kind.js';
+import { createSpeedAudioPlayer } from './features/media/speed-audio-player.js';
 import { clock } from './shared/time.js';
 import { isRemoteClient, uploadsOnAdd } from './shared/client-mode.js';
 import { uploadInChunks } from './shared/chunked-upload.js';
@@ -83,6 +87,22 @@ const TOOL_INFO = {
     progressLabel: 'Comprimiendo video',
     format: () => 'MP4'
   },
+  speed: {
+    label: 'Cambiar velocidad',
+    heading: 'Cambiar velocidad',
+    intro: 'Acelera o ralentiza un video y elige qué pasa con su audio.',
+    action: 'Cambiar velocidad',
+    progressLabel: 'Cambiando velocidad',
+    format: () => 'MP4'
+  },
+  speed_audio: {
+    label: 'Cambiar velocidad',
+    heading: 'Cambiar velocidad',
+    intro: 'Acelera o ralentiza un audio y elige si conserva el tono.',
+    action: 'Cambiar velocidad',
+    progressLabel: 'Cambiando velocidad',
+    format: options => options.format ? options.format.toUpperCase() : 'Audio'
+  },
   trim_audio: {
     label: 'Recortar audio',
     heading: 'Recortar audio',
@@ -114,6 +134,8 @@ const state = {
   audio: { files: [], options: { format: 'mp3', quality: 'vbr' }, result: null, error: '', errorTone: 'error' },
   trim: { files: [], options: { start: 0, end: null }, result: null, error: '', errorTone: 'error' },
   compress: { files: [], options: { mode: 'quality', quality: 'medium', resolution: 'original', fps: 'original', remove_audio: false }, result: null, error: '', errorTone: 'error' },
+  speed: { files: [], options: { speed: 2, audio: 'keep' }, result: null, error: '', errorTone: 'error' },
+  speed_audio: { files: [], options: { speed: 2, audio: 'keep', format: null }, result: null, error: '', errorTone: 'error' },
   trim_audio: { files: [], options: { start: 0, end: null }, result: null, error: '', errorTone: 'error' },
   transcribe: { files: [], options: { model: 'small', language: 'es', skip_silence: true }, result: null, error: '', errorTone: 'error' },
   convert_audio: { files: [], options: { format: 'mp3', quality: 'vbr', channels: 'original', strip_metadata: true }, result: null, error: '', errorTone: 'error' },
@@ -131,6 +153,20 @@ const forms = new Map([...document.querySelectorAll('[data-tool-form]')].map(for
 const imagesTool = createImagesTool({ form: forms.get('images') });
 const audioControls = createAudioControls({ form: forms.get('audio'), clock, formatBytes });
 const compressControls = createCompressControls({ form: forms.get('compress'), clock, formatBytes });
+const speedControls = createSpeedControls({ form: forms.get('speed'), media: document.querySelector('#speed-video'), clock, formatBytes });
+const speedAudioControls = createSpeedControls({ form: forms.get('speed_audio'), media: document.querySelector('#speed-audio-preview'), clock, formatBytes, kind: 'audio' });
+const speedAudioPlayer = createSpeedAudioPlayer({
+  root: forms.get('speed_audio').querySelector('[data-speed-audio-player]'),
+  media: document.querySelector('#speed-audio-preview'),
+  clock,
+  onDuration: seconds => {
+    const entry = state.speed_audio.files[0];
+    if (!entry || !(seconds > 0)) return;
+    entry.duration = seconds;
+    renderFileList('speed_audio');
+    render();
+  }
+});
 const convertAudioControls = createConvertAudioControls({ form: forms.get('convert_audio'), clock, formatBytes });
 const convertVideoControls = createConvertVideoControls({ form: forms.get('convert_video'), clock, formatBytes });
 const metaCards = new Map(['images', 'convert_audio', 'convert_video'].map(tool => [tool, createMetadataCard({ root: forms.get(tool).querySelector('[data-meta-card]') })]));
@@ -170,6 +206,13 @@ const compressPreview = {
   previewFailed: false,
   player: null
 };
+const speedPreview = {
+  element: document.querySelector('#speed-video'),
+  previewWrap: document.querySelector('#speed-preview-wrap'),
+  warning: document.querySelector('#speed-preview-warning'),
+  previewFailed: false,
+  player: null
+};
 const convertVideoPreview = {
   element: document.querySelector('#convert-video-video'),
   previewWrap: document.querySelector('#convert-video-preview-wrap'),
@@ -177,7 +220,7 @@ const convertVideoPreview = {
   previewFailed: false,
   player: null
 };
-const playerPreviews = new Map([['audio', audioPreview], ['compress', compressPreview], ['convert_video', convertVideoPreview]]);
+const playerPreviews = new Map([['audio', audioPreview], ['compress', compressPreview], ['speed', speedPreview], ['convert_video', convertVideoPreview]]);
 const previewControllers = new Map([...mediaControllers, ...playerPreviews]);
 const infoRequests = new Map();
 const EMPTY_OUTPUT_DETAIL = {
@@ -213,7 +256,7 @@ const libraryView = createLibraryView({
 const librarySave = createLibrarySave({ onOpen: target => showLibrary(target) });
 
 let pickingFile = false;
-const NATIVE_PICKER_TOOLS = new Set(['audio', 'trim', 'compress', 'trim_audio', 'transcribe', 'convert_video']);
+const NATIVE_PICKER_TOOLS = new Set(['audio', 'trim', 'compress', 'speed', 'speed_audio', 'trim_audio', 'transcribe', 'convert_video']);
 const remoteClient = isRemoteClient(location.hostname);
 const uploadApi = { createUpload, sendUploadChunk, fetchUploadStatus };
 
@@ -317,7 +360,7 @@ function setError(tool, message, invalidNames = [], tone = 'error') {
 function entryMeta(entry, tool) {
   const details = [formatBytes(entry.file.size)];
   if (entry.width && entry.height) details.unshift(`${entry.width} × ${entry.height} px`);
-  if ((tool === 'transcribe' || tool === 'trim_audio') && entry.duration > 0) details.push(clock(entry.duration));
+  if ((tool === 'transcribe' || tool === 'trim_audio' || tool === 'speed_audio') && entry.duration > 0) details.push(clock(entry.duration));
   return details.join(' · ');
 }
 
@@ -341,7 +384,7 @@ function renderFileList(tool) {
     item.className = 'file-item';
     const thumb = document.createElement('span');
     thumb.className = 'file-thumb';
-    thumb.textContent = tool === 'trim_audio' || tool === 'transcribe' || tool === 'convert_video'
+    thumb.textContent = tool === 'trim_audio' || tool === 'transcribe' || tool === 'speed_audio' || tool === 'convert_video'
       ? entry.file.name.split('.').pop().toUpperCase()
       : 'MP4';
     thumb.setAttribute('aria-hidden', 'true');
@@ -494,6 +537,10 @@ function mediaDetails(entry) {
   };
 }
 
+function rememberSpeedAudioFormat(entry) {
+  state.speed_audio.options = { ...state.speed_audio.options, format: audioExtension(entry.file.name) };
+}
+
 function estimateLabel(bytes) {
   return bytes ? `≈ ${formatBytes(bytes)}` : '—';
 }
@@ -509,6 +556,14 @@ function renderMediaDetails(tool) {
   }
   if (tool === 'compress') {
     compressControls.render(entry, details);
+    return;
+  }
+  if (tool === 'speed') {
+    speedControls.render(entry, details);
+    return;
+  }
+  if (tool === 'speed_audio') {
+    speedAudioControls.render(entry, details);
     return;
   }
   if (tool === 'convert_video') {
@@ -533,6 +588,17 @@ function renderCompressProblem() {
   feedback.textContent = problem.message;
   feedback.classList.toggle('is-info', problem.tone === 'info');
   if (problem.tone === 'error') form.querySelector('.primary-button').disabled = true;
+}
+
+function renderSpeedProblem(tool, controls) {
+  const entry = state[tool].files[0];
+  const problem = entry && !state[tool].error ? controls.problem(entry) : null;
+  if (!problem) return;
+  const form = forms.get(tool);
+  const feedback = form.querySelector('.form-feedback');
+  feedback.textContent = problem.message;
+  feedback.classList.toggle('is-info', problem.tone === 'info');
+  form.querySelector('.primary-button').disabled = true;
 }
 
 async function loadMediaInfo(tool, entry) {
@@ -616,7 +682,7 @@ function render() {
   toolsView.hidden = inLibrary;
   libraryRoot.hidden = !inLibrary;
   navButtons.forEach(button => {
-    const current = button.dataset.tool === 'convert' ? CONVERT_TOOLS.has(tool) : button.dataset.tool === tool;
+    const current = button.dataset.tool === 'convert' ? CONVERT_TOOLS.has(tool) : button.dataset.tool === 'speed' ? SPEED_TOOLS.has(tool) : button.dataset.tool === tool;
     if (!inLibrary && current) button.setAttribute('aria-current', 'page');
     else button.removeAttribute('aria-current');
   });
@@ -648,16 +714,21 @@ function render() {
   imagesTool.setDisabled(Boolean(active));
   audioControls.setDisabled(Boolean(active));
   compressControls.setDisabled(Boolean(active));
+  speedControls.setDisabled(Boolean(active));
+  speedAudioControls.setDisabled(Boolean(active));
+  speedAudioPlayer.setDisabled(Boolean(active));
   convertAudioControls.setDisabled(Boolean(active));
   convertVideoControls.setDisabled(Boolean(active));
   convertAudioControls.render(state.convert_audio.files);
-  ['audio', 'trim', 'trim_audio', 'compress', 'convert_video'].forEach(renderMediaDetails);
+  ['audio', 'trim', 'trim_audio', 'compress', 'speed', 'speed_audio', 'convert_video'].forEach(renderMediaDetails);
   metaCards.forEach((card, key) => {
     const form = forms.get(key);
     const locked = form.elements.format.value === 'same';
     card.render(locked || form.elements.strip_metadata.checked, metadataSummary(key), state[key].files.length, locked);
   });
   renderCompressProblem();
+  renderSpeedProblem('speed', speedControls);
+  renderSpeedProblem('speed_audio', speedAudioControls);
   transcribeTool.render(active);
   if (active) {
     const label = TOOL_INFO[active.tool].label;
@@ -676,6 +747,7 @@ function setActiveTool(tool) {
   if (!TOOL_INFO[tool]) return;
   const cameFromLibrary = state.view === 'library';
   if (tool !== 'convert_audio') audioBatch.stop();
+  if (tool !== 'speed_audio') speedAudioPlayer.pause();
   state.activeTool = tool;
   state.view = 'tools';
   libraryView.hide();
@@ -686,6 +758,7 @@ function setActiveTool(tool) {
 function showLibrary(target = null) {
   transcribeTool.pause();
   audioBatch.stop();
+  speedAudioPlayer.pause();
   state.view = 'library';
   render();
   if (target) libraryView.open(target);
@@ -693,6 +766,10 @@ function showLibrary(target = null) {
 }
 
 function validateMediaFile(tool, file) {
+  if (tool === 'speed_audio') {
+    if (!audioExtension(file.name)) return AUDIO_EXTENSION_MESSAGE;
+    return file.size > MAX_MEDIA_BYTES ? 'El archivo supera el límite de 5 GiB.' : '';
+  }
   if (tool === 'convert_video') return validateVideoFile(file, MAX_VIDEO_BYTES);
   const name = file.name.toLowerCase();
   if ((tool === 'trim_audio' || tool === 'transcribe') && !/\.(mp3|wav|m4a)$/.test(name)) {
@@ -754,15 +831,19 @@ function addFiles(tool, fileList) {
   } else {
     const file = files.at(-1);
     const error = validateMediaFile(tool, file);
-    if (files.length > 1) errors.push(tool === 'trim_audio' || tool === 'transcribe' ? 'Selecciona un solo archivo de audio.' : tool === 'convert_video' ? 'Selecciona un solo video.' : 'Selecciona un solo archivo MP4.');
+    if (files.length > 1) errors.push(tool === 'trim_audio' || tool === 'transcribe' || tool === 'speed_audio' ? 'Selecciona un solo archivo de audio.' : tool === 'convert_video' ? 'Selecciona un solo video.' : 'Selecciona un solo archivo MP4.');
     if (!error && files.length === 1) accepted = [file];
     else if (error) errors.push(error);
     if (accepted.length) {
       toolState.files.forEach(releaseEntry);
-      const entry = makeEntry(file, isMediaTool(tool) || tool === 'transcribe' || playerPreviews.has(tool));
+      const entry = makeEntry(file, isMediaTool(tool) || tool === 'transcribe' || tool === 'speed_audio' || playerPreviews.has(tool));
       toolState.files = [entry];
       if (isMediaTool(tool)) resetMedia(tool, entry.url);
       if (tool === 'transcribe') transcribeTool.setAudio(entry.url, entry);
+      if (tool === 'speed_audio') {
+        rememberSpeedAudioFormat(entry);
+        speedAudioPlayer.setSource(entry.url, entry);
+      }
       if (playerPreviews.has(tool)) resetPlayerPreview(tool, entry.url);
       if (previewControllers.has(tool)) loadMediaInfo(tool, entry);
       if (uploadsOnAdd(tool, remoteClient, NATIVE_PICKER_TOOLS)) startUpload(tool, entry);
@@ -785,6 +866,7 @@ function clearFiles(tool) {
   if (playerPreviews.has(tool)) resetPlayerPreview(tool);
   if (previewControllers.has(tool)) loadMediaInfo(tool, null);
   if (tool === 'transcribe') transcribeTool.reset();
+  if (tool === 'speed_audio') speedAudioPlayer.reset();
   renderFileList(tool);
   render();
 }
@@ -815,12 +897,16 @@ async function chooseLocalFile(tool) {
     const picked = await pickLocalFile(tool);
     if (picked.cancelled || state.activeJob) return;
     const entry = { ...makeEntry({ name: picked.name, size: picked.size }), localToken: picked.token };
-    if (previewControllers.has(tool)) entry.url = localPreviewUrl(tool, picked.token);
+    if (previewControllers.has(tool) || tool === 'speed_audio') entry.url = localPreviewUrl(tool, picked.token);
     state[tool].files.forEach(releaseEntry);
     state[tool].files = [entry];
     if (isMediaTool(tool)) resetMedia(tool, entry.url);
     if (playerPreviews.has(tool)) resetPlayerPreview(tool, entry.url);
     if (tool === 'transcribe') transcribeTool.setAudio(localPreviewUrl(tool, picked.token), entry);
+    if (tool === 'speed_audio') {
+      rememberSpeedAudioFormat(entry);
+      speedAudioPlayer.setSource(entry.url, entry);
+    }
     loadMediaInfo(tool, entry);
     clearResult(tool);
     setError(tool, '');
@@ -867,6 +953,7 @@ async function startUpload(tool, entry, resume = null) {
       const editor = mediaControllers.get(tool);
       if (tool === 'trim_audio' && Number(editor.element.duration) > 0) editor.editor.loadVisuals(entry);
       if (tool === 'transcribe') transcribeTool.reloadWave(entry);
+      if (tool === 'speed_audio') speedAudioPlayer.reloadWave(entry);
     }
   } catch (error) {
     if (entry.upload?.controller !== controller || error?.name === 'AbortError') return;
@@ -906,19 +993,23 @@ async function processTool(tool) {
         ? collectAudioOptions(form)
         : tool === 'compress'
           ? collectCompressOptions(form, mediaDetails(toolState.files[0]))
-          : tool === 'convert_audio'
-            ? collectConvertAudioOptions(form)
-            : tool === 'convert_video'
-              ? collectConvertVideoOptions(form)
-              : tool === 'transcribe'
-                ? collectTranscribeOptions(form)
-                : collectTrimOptions(form);
+          : tool === 'speed'
+            ? collectSpeedOptions(form, mediaDetails(toolState.files[0]))
+            : tool === 'speed_audio'
+              ? collectSpeedAudioOptions(form)
+            : tool === 'convert_audio'
+              ? collectConvertAudioOptions(form)
+              : tool === 'convert_video'
+                ? collectConvertVideoOptions(form)
+                : tool === 'transcribe'
+                  ? collectTranscribeOptions(form)
+                  : collectTrimOptions(form);
   } catch (error) {
     const invalid = isMediaTool(tool)
       ? ['start', 'end']
       : tool === 'images'
         ? [toolState.options.size_mode === 'scale' ? 'scale' : 'quality']
-        : tool === 'compress' ? ['target_mib'] : [];
+        : tool === 'compress' ? ['target_mib'] : tool === 'speed' || tool === 'speed_audio' ? ['speed'] : [];
     setError(tool, error.message, invalid);
     return;
   }
@@ -1061,7 +1152,9 @@ async function cancelActiveJob() {
 }
 
 navButtons.forEach(button => button.addEventListener('click', () => {
-  setActiveTool(button.dataset.tool === 'convert' ? KIND_TOOLS[readConvertKind(localStore)] : button.dataset.tool);
+  setActiveTool(button.dataset.tool === 'convert'
+    ? KIND_TOOLS[readConvertKind(localStore)]
+    : button.dataset.tool === 'speed' ? SPEED_KIND_TOOLS[readSpeedKind(localStore)] : button.dataset.tool);
 }));
 
 document.querySelectorAll('[data-convert-kind]').forEach(group => {
@@ -1074,6 +1167,17 @@ document.querySelectorAll('[data-convert-kind]').forEach(group => {
     writeConvertKind(localStore, kind);
     setActiveTool(KIND_TOOLS[kind]);
     forms.get(KIND_TOOLS[kind]).querySelector(`[data-convert-kind] input[value="${kind}"]`).focus();
+  });
+});
+document.querySelectorAll('[data-speed-kind]').forEach(group => {
+  const ownKind = speedKindOfTool(group.closest('[data-tool-form]').dataset.toolForm);
+  group.addEventListener('change', event => {
+    const kind = event.target.value;
+    group.querySelector(`input[value="${ownKind}"]`).checked = true;
+    if (kind === ownKind) return;
+    writeSpeedKind(localStore, kind);
+    setActiveTool(SPEED_KIND_TOOLS[kind]);
+    forms.get(SPEED_KIND_TOOLS[kind]).querySelector(`[data-speed-kind] input[value="${kind}"]`).focus();
   });
 });
 libraryNav.addEventListener('click', () => showLibrary());
@@ -1177,7 +1281,7 @@ document.addEventListener('click', event => {
     releaseEntry(entry);
     clearResult(tool);
     setError(tool, '');
-    if ((isMediaTool(tool) || tool === 'transcribe' || playerPreviews.has(tool)) && state[tool].files.length === 0) clearFiles(tool);
+    if ((isMediaTool(tool) || tool === 'transcribe' || tool === 'speed_audio' || playerPreviews.has(tool)) && state[tool].files.length === 0) clearFiles(tool);
     else {
       renderFileList(tool);
       render();
@@ -1289,6 +1393,7 @@ window.addEventListener('pagehide', event => {
       element.removeAttribute('src');
       element.load();
     });
+    speedAudioPlayer.pause();
   }
   render();
 });
@@ -1304,6 +1409,8 @@ renderFileList('images');
 renderFileList('audio');
 renderFileList('trim');
 renderFileList('compress');
+renderFileList('speed');
+renderFileList('speed_audio');
 renderFileList('trim_audio');
 renderFileList('transcribe');
 renderFileList('convert_audio');

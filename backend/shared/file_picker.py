@@ -31,6 +31,12 @@ _PICKER_DIALOGS = {
     "audio": _VIDEO_DIALOG,
     "trim": _VIDEO_DIALOG,
     "compress": _VIDEO_DIALOG,
+    "speed": _VIDEO_DIALOG,
+    "speed_audio": (
+        "Seleccionar audio",
+        "Audio MP3, WAV, M4A, FLAC, OGG, OPUS o AAC",
+        ("*.mp3", "*.wav", "*.m4a", "*.flac", "*.ogg", "*.opus", "*.aac"),
+    ),
     "trim_audio": (
         "Seleccionar audio",
         "Audio MP3, WAV o M4A",

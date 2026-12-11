@@ -1,6 +1,6 @@
 import { activeSegmentIndex, clock, countWords, describeProcessor, estimateTranscriptionSeconds, formatElapsed, formatEstimate, fullText, splitMatches, TRANSCRIBE_MODELS, transcribeOutputDetail, transcriptOutputName } from './transcription.js';
 import { createOptionPicker } from '../../shared/option-picker.js';
-import { createTranscribeWave } from './transcribe-wave.js';
+import { createSeekWave } from '../../shared/seek-wave.js';
 import { activeEntry, buildTimeline, followRow } from '../../shared/karaoke.js';
 import { bindVolumeControls } from '../../shared/media-controls.js';
 import { loadPeaks } from '../../shared/waveform.js';
@@ -73,7 +73,7 @@ export function createTranscribeTool({ form, requestRender, fetchSegments, fetch
   let sourceName = '';
   let peaksRequest = null;
 
-  const wave = createTranscribeWave({
+  const wave = createSeekWave({
     box: byId('transcribe-wave'),
     ruler: byId('transcribe-ruler'),
     media: audio,

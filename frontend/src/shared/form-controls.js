@@ -1,5 +1,5 @@
 export function changesToolOptions(target) {
-  return !target.closest('.file-input, [data-transcript-control], [data-preview-control], [data-convert-kind]');
+  return !target.closest('.file-input, [data-transcript-control], [data-preview-control], [data-convert-kind], [data-speed-kind]');
 }
 
 export function isControlDisabled(control, activeJob, mediaController) {

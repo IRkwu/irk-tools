@@ -1,9 +1,9 @@
-import { clock } from '../../shared/time.js';
-import { drawPeaks, renderRuler } from '../../shared/wave-track.js';
+import { clock } from './time.js';
+import { drawPeaks, renderRuler } from './wave-track.js';
 
 const SEEK_STEP_SECONDS = 5;
 
-export function createTranscribeWave({ box, ruler, media, onSeek }) {
+export function createSeekWave({ box, ruler, media, onSeek }) {
   const canvas = box.querySelector('canvas');
   const playhead = box.querySelector('[data-wave-playhead]');
   let peaks = null;
@@ -64,6 +64,9 @@ export function createTranscribeWave({ box, ruler, media, onSeek }) {
   new ResizeObserver(draw).observe(box);
 
   return {
+    setLoading(loading) {
+      box.classList.toggle('is-loading', loading);
+    },
     setPeaks(next) {
       peaks = Array.isArray(next) && next.length ? next : null;
       paint();

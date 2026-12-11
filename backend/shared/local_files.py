@@ -12,9 +12,9 @@ from fastapi.responses import FileResponse, JSONResponse, Response
 from pydantic import BaseModel, ConfigDict, Field
 from starlette.types import Message, Receive, Scope, Send
 
-LocalTool = Literal["audio", "trim", "compress", "trim_audio", "transcribe", "convert_video"]
-PreviewTool = Literal["audio", "trim", "compress", "trim_audio", "transcribe", "convert_video"]
-WaveformTool = Literal["trim_audio", "transcribe"]
+LocalTool = Literal["audio", "trim", "compress", "speed", "speed_audio", "trim_audio", "transcribe", "convert_video"]
+PreviewTool = Literal["audio", "trim", "compress", "speed", "speed_audio", "trim_audio", "transcribe", "convert_video"]
+WaveformTool = Literal["trim_audio", "transcribe", "speed_audio"]
 
 
 class LocalPickRequest(BaseModel):

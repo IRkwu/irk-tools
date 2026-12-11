@@ -27,6 +27,9 @@
         <button class="nav-button" type="button" data-tool="compress" aria-current="false">
           <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="5" width="14" height="14" rx="2"/><path d="m16 10 6-3v10l-6-3"/><path d="M6 12h6M9 9l3 3-3 3"/></svg>Comprimir video
         </button>
+        <button class="nav-button" type="button" data-tool="speed" aria-current="false">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20a8 8 0 1 1 8-8"/><path d="m12 12 4-4"/><path d="M17 16h5M19.5 13.5 22 16l-2.5 2.5"/></svg>Cambiar velocidad
+        </button>
         <button class="nav-button" type="button" data-tool="trim_audio" aria-current="false">
           <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18V5l11-2v13M9 8l11-2"/><ellipse cx="6" cy="18" rx="3" ry="3"/><ellipse cx="17" cy="16" rx="3" ry="3"/><path d="m4 4 16 16"/></svg>Recortar audio
         </button>
@@ -507,6 +510,158 @@
                 </div>
               </div>
               <div class="form-bottom"><span>El archivo original se mantiene intacto.</span><p class="form-feedback" id="compress-error" role="status" aria-live="polite"></p><button class="primary-button" type="submit" disabled>Comprimir video</button></div>
+            </form>
+            <form class="tool-form is-hidden" data-tool-form="speed" novalidate>
+              <div class="workflow">
+                <div class="workflow-column">
+                  <h2 class="step-heading"><span class="step-number">1</span><span>Selecciona un video</span></h2>
+                  <div class="quality-segments kind-segments" role="radiogroup" aria-label="Tipo de archivo" data-speed-kind>
+                    <label><input type="radio" name="kind" value="video" checked><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="5" width="14" height="14" rx="2"/><path d="m16 10 6-3v10l-6-3"/></svg>Videos</label>
+                    <label><input type="radio" name="kind" value="audio"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18V5l11-2v13M9 8l11-2"/><ellipse cx="6" cy="18" rx="3" ry="3"/><ellipse cx="17" cy="16" rx="3" ry="3"/></svg>Audios</label>
+                  </div>
+                  <div class="drop-area compact-drop trim-drop" data-drop-zone="speed">
+                    <div class="trim-empty">
+                      <span class="upload-icon" aria-hidden="true"><svg class="icon" viewBox="0 0 24 24"><path d="M12 16V4m-5 5 5-5 5 5M4 16v4h16v-4"/></svg></span>
+                      <strong data-drop-title data-off-text="Selecciona un video">Arrastra un video aquí</strong><p>MP4 · Un archivo a la vez</p>
+                      <p class="drop-off-note" data-drop-off-note hidden></p>
+                      <button class="choose-button" type="button" data-choose="speed">Seleccionar archivo</button>
+                    </div>
+                    <input class="visually-hidden file-input" id="speed-file" type="file" accept=".mp4,video/mp4" tabindex="-1" aria-label="Seleccionar un video MP4 para cambiar su velocidad" aria-describedby="speed-file-hint speed-error">
+                    <div class="trim-file-row">
+                      <ul class="file-list single-file-list" id="speed-list" aria-label="Video seleccionado"></ul>
+                      <button class="text-button trim-replace" type="button" data-choose="speed">Cambiar</button>
+                    </div>
+                    <div class="trim-editor is-hidden" id="speed-preview-wrap" data-media-player>
+                      <p class="field-hint preview-warning is-hidden" id="speed-preview-warning" role="status">No se pudo cargar la vista previa. Puedes cambiar la velocidad igual.</p>
+                      <div class="trim-player">
+                        <video id="speed-video" preload="metadata" aria-label="Vista previa del video seleccionado"></video>
+                        <span class="speed-badge" data-speed-badge aria-hidden="true"></span>
+                        <button class="trim-player-hit" type="button" data-media-toggle aria-label="Reproducir"><span><svg class="icon icon-solid" viewBox="0 0 24 24" aria-hidden="true"><path data-play-icon d="m8 5 11 7-11 7Z"/></svg></span></button>
+                        <div class="media-seek-wrap">
+                          <input class="media-seek" data-preview-control data-media-seek type="range" min="0" max="0" step="0.01" value="0" aria-label="Posición de reproducción">
+                        </div>
+                      </div>
+                      <div class="trim-surface" data-trim-surface hidden>
+                        <div class="trim-transport">
+                          <button class="trim-play" type="button" data-media-toggle aria-label="Reproducir"><svg class="icon icon-solid" viewBox="0 0 24 24" aria-hidden="true"><path data-play-icon d="m8 5 11 7-11 7Z"/></svg></button>
+                          <span class="trim-clock" data-trim-clock>00:00 / 00:00</span>
+                          <button class="trim-icon-button" type="button" data-trim-mute aria-label="Silenciar" aria-pressed="false"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9ZM16 9a4 4 0 0 1 0 6M18.5 6.5a8 8 0 0 1 0 11"/></svg></button>
+                          <input class="trim-volume" data-preview-control data-trim-volume type="range" min="0" max="100" value="80" aria-label="Volumen">
+                          <button class="trim-icon-button" type="button" data-trim-fullscreen aria-label="Pantalla completa"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/></svg></button>
+                        </div>
+                      </div>
+                      <p class="field-hint" data-speed-preview-hint hidden></p>
+                    </div>
+                  </div>
+                  <p class="field-hint" id="speed-file-hint">MP4 · Hasta 75 GiB por archivo.</p>
+                </div>
+                <div class="workflow-column options-column">
+                  <h2 class="step-heading"><span class="step-number">2</span><span>Configura la velocidad</span></h2>
+                  <div class="speed-block">
+                    <label class="field-label" for="speed-value">Velocidad</label>
+                    <div class="size-box">
+                      <div class="size-main">
+                        <input id="speed-value" name="speed" type="text" inputmode="decimal" value="2" autocomplete="off" aria-describedby="speed-word speed-error">
+                        <span class="size-unit">×</span>
+                        <span class="size-of" id="speed-word" data-speed-word></span>
+                      </div>
+                      <div class="size-slider">
+                        <input type="range" data-speed-slider min="0" max="1000" step="1" value="750" aria-label="Velocidad">
+                        <div class="size-limits" aria-hidden="true"><span>0,25× · más lento</span><span>4× · más rápido</span></div>
+                      </div>
+                      <div class="size-chips" id="speed-chips" role="group" aria-label="Atajos de velocidad"></div>
+                    </div>
+                  </div>
+                  <div class="speed-block">
+                    <p class="field-label" id="speed-audio-label">Audio</p>
+                    <div class="quality-segments" role="radiogroup" aria-labelledby="speed-audio-label">
+                      <label><input type="radio" name="audio" value="keep" checked> Conservar tono<small>Voz natural</small></label>
+                      <label><input type="radio" name="audio" value="follow"> Seguir velocidad<small>Más agudo o grave</small></label>
+                      <label><input type="radio" name="audio" value="none"> Sin audio<small>Solo imagen</small></label>
+                    </div>
+                    <p class="field-hint audio-note" data-speed-audio-note hidden></p>
+                  </div>
+                  <div class="choice-card empty-state"><span class="format-badge">MP4</span><div><h3 data-output-name>Archivo de salida</h3><p data-output-detail>Video MP4 H.264/AAC · El resultado listo se mostrará en el panel lateral.</p></div></div>
+                  <div class="media-stats trim-stats"><div class="media-stat"><small>Duración original</small><b data-stat-duration>—</b></div><div class="media-stat is-accent"><small>Nueva duración</small><b data-stat-new>—</b></div><div class="media-stat"><small>Tamaño estimado</small><b data-stat-size>—</b></div></div>
+                  <p class="field-hint media-estimate-note">Se recodifica el video: tarda más o menos lo mismo que comprimirlo.</p>
+                </div>
+              </div>
+              <div class="form-bottom"><span>El archivo original se mantiene intacto.</span><p class="form-feedback" id="speed-error" role="status" aria-live="polite"></p><button class="primary-button" type="submit" disabled>Cambiar velocidad</button></div>
+            </form>
+            <form class="tool-form is-hidden" data-tool-form="speed_audio" novalidate>
+              <div class="workflow">
+                <div class="workflow-column">
+                  <h2 class="step-heading"><span class="step-number">1</span><span>Selecciona un audio</span></h2>
+                  <div class="quality-segments kind-segments" role="radiogroup" aria-label="Tipo de archivo" data-speed-kind>
+                    <label><input type="radio" name="kind" value="video"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="5" width="14" height="14" rx="2"/><path d="m16 10 6-3v10l-6-3"/></svg>Videos</label>
+                    <label><input type="radio" name="kind" value="audio" checked><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18V5l11-2v13M9 8l11-2"/><ellipse cx="6" cy="18" rx="3" ry="3"/><ellipse cx="17" cy="16" rx="3" ry="3"/></svg>Audios</label>
+                  </div>
+                  <div class="drop-area compact-drop trim-drop transcribe-drop" data-drop-zone="speed_audio">
+                    <div class="trim-empty">
+                      <span class="upload-icon" aria-hidden="true"><svg class="icon" viewBox="0 0 24 24"><path d="M12 16V4m-5 5 5-5 5 5M4 16v4h16v-4"/></svg></span>
+                      <strong data-drop-title data-off-text="Selecciona un archivo de audio">Arrastra un audio aquí</strong><p>MP3, WAV, M4A, FLAC, OGG, OPUS o AAC · Un archivo a la vez</p>
+                      <p class="drop-off-note" data-drop-off-note hidden></p>
+                      <button class="choose-button" type="button" data-choose="speed_audio">Seleccionar archivo</button>
+                    </div>
+                    <input class="visually-hidden file-input" id="speed-audio-file" type="file" accept=".mp3,.wav,.m4a,.flac,.ogg,.opus,.aac,audio/*" tabindex="-1" aria-label="Seleccionar un audio para cambiar su velocidad" aria-describedby="speed-audio-file-hint speed-audio-error">
+                    <div class="trim-file-row">
+                      <ul class="file-list single-file-list" id="speed_audio-list" aria-label="Audio seleccionado"></ul>
+                      <button class="text-button trim-replace" type="button" data-choose="speed_audio">Cambiar</button>
+                    </div>
+                    <div class="transcribe-player" data-speed-audio-player>
+                      <audio id="speed-audio-preview" preload="metadata"></audio>
+                      <p class="field-hint preview-warning" data-preview-warning role="status" hidden>No se pudo cargar la vista previa. Puedes cambiar la velocidad igual.</p>
+                      <div class="trim-transport">
+                        <button class="trim-play" type="button" data-audio-toggle aria-label="Reproducir" disabled><svg class="icon icon-solid" viewBox="0 0 24 24" aria-hidden="true"><path data-play-icon d="m8 5 11 7-11 7Z"/></svg></button>
+                        <span class="trim-clock" data-trim-clock>00:00 / 00:00</span>
+                        <span class="trim-spacer"></span>
+                        <button class="trim-icon-button" type="button" data-trim-mute aria-label="Silenciar" aria-pressed="false"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9ZM16 9a4 4 0 0 1 0 6M18.5 6.5a8 8 0 0 1 0 11"/></svg></button>
+                        <input class="trim-volume" data-trim-volume type="range" min="0" max="100" value="80" aria-label="Volumen">
+                      </div>
+                      <div class="trim-timeline">
+                        <div class="trim-track is-seek" data-wave-track role="slider" tabindex="0" aria-label="Posición del audio" aria-valuemin="0" aria-valuemax="0" aria-valuenow="0">
+                          <canvas aria-hidden="true"></canvas>
+                          <div class="trim-playhead" data-wave-playhead></div>
+                          <span class="speed-badge" data-speed-badge aria-hidden="true"></span>
+                        </div>
+                        <div class="trim-ruler" data-wave-ruler aria-hidden="true" hidden></div>
+                      </div>
+                      <p class="field-hint" data-speed-preview-hint hidden></p>
+                    </div>
+                  </div>
+                  <p class="field-hint" id="speed-audio-file-hint">MP3, WAV, M4A, FLAC, OGG, OPUS o AAC · Hasta 5 GiB por archivo.</p>
+                </div>
+                <div class="workflow-column options-column">
+                  <h2 class="step-heading"><span class="step-number">2</span><span>Configura la velocidad</span></h2>
+                  <div class="speed-block">
+                    <label class="field-label" for="speed-audio-value">Velocidad</label>
+                    <div class="size-box">
+                      <div class="size-main">
+                        <input id="speed-audio-value" name="speed" type="text" inputmode="decimal" value="2" autocomplete="off" aria-describedby="speed-audio-word speed-audio-error">
+                        <span class="size-unit">×</span>
+                        <span class="size-of" id="speed-audio-word" data-speed-word></span>
+                      </div>
+                      <div class="size-slider">
+                        <input type="range" data-speed-slider min="0" max="1000" step="1" value="750" aria-label="Velocidad">
+                        <div class="size-limits" aria-hidden="true"><span>0,25× · más lento</span><span>4× · más rápido</span></div>
+                      </div>
+                      <div class="size-chips" id="speed-audio-chips" role="group" aria-label="Atajos de velocidad"></div>
+                    </div>
+                  </div>
+                  <div class="speed-block">
+                    <p class="field-label" id="speed-audio-tone-label">Audio</p>
+                    <div class="quality-segments" role="radiogroup" aria-labelledby="speed-audio-tone-label">
+                      <label><input type="radio" name="audio" value="keep" checked> Conservar tono<small>Voz natural</small></label>
+                      <label><input type="radio" name="audio" value="follow"> Seguir velocidad<small>Más agudo o grave</small></label>
+                    </div>
+                    <p class="field-hint audio-note" data-speed-audio-note hidden></p>
+                  </div>
+                  <div class="choice-card empty-state"><span class="format-badge" data-output-badge>Audio</span><div><h3 data-output-name>Archivo de salida</h3><p data-output-detail>Mismo formato que el original · El resultado listo se mostrará en el panel lateral.</p></div></div>
+                  <div class="media-stats trim-stats"><div class="media-stat"><small>Duración original</small><b data-stat-duration>—</b></div><div class="media-stat is-accent"><small>Nueva duración</small><b data-stat-new>—</b></div><div class="media-stat"><small>Tamaño estimado</small><b data-stat-size>—</b></div></div>
+                  <p class="field-hint media-estimate-note">Se recodifica el audio en el mismo formato.</p>
+                </div>
+              </div>
+              <div class="form-bottom"><span>El archivo original se mantiene intacto.</span><p class="form-feedback" id="speed-audio-error" role="status" aria-live="polite"></p><button class="primary-button" type="submit" disabled>Cambiar velocidad</button></div>
             </form>
 
             <form class="tool-form is-hidden" data-tool-form="trim_audio" novalidate>

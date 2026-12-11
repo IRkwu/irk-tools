@@ -50,6 +50,7 @@ from .tools.mp4_to_mp3.service import extract_audio
 from .tools.trim_audio.service import trim_audio
 from .tools.trim_video.service import trim_video
 from .tools.compress_video.service import compress_video
+from .tools.change_speed.service import change_audio_speed, change_speed
 from .shared.local_files import (
     LocalTool,
     WaveformTool,
@@ -67,12 +68,14 @@ from .shared.ffmpeg import (
     _find_executable,
     _validate_audio_source,
     probe_media,
+    validate_convert_audio_source,
 )
 from .shared.hardware import detect_hardware
 from .shared.media_info import summarize_media
 from .shared.waveform import WaveformRunner
 from .tools.mp4_to_mp3.schemas import AudioOptions
 from .tools.compress_video.schemas import CompressOptions
+from .tools.change_speed.schemas import SpeedAudioOptions, SpeedOptions
 from .tools.images.schemas import ImageOptions
 from .tools.convert_audio.schemas import ConvertAudioOptions
 from .tools.convert_video.schemas import ConvertVideoOptions
@@ -106,10 +109,13 @@ _CONVERT_AUDIO_EXTENSIONS = set(CONVERT_AUDIO_DEMUXERS)
 _CONVERT_VIDEO_EXTENSIONS = set(CONVERT_VIDEO_DEMUXERS)
 _CONVERT_AUDIO_EXTENSION_ERROR = "Usa archivos MP3, M4A, WAV, FLAC, OGG, OPUS o AAC."
 _CONVERT_VIDEO_EXTENSION_ERROR = "Usa un video MP4, MOV, MKV, WebM o AVI."
+_SPEED_AUDIO_EXTENSION_ERROR = "Usa un archivo MP3, WAV, M4A, FLAC, OGG, OPUS o AAC."
 _LOCAL_EXTENSIONS = {
     "audio": _VIDEO_EXTENSIONS,
     "trim": _VIDEO_EXTENSIONS,
     "compress": _VIDEO_EXTENSIONS,
+    "speed": _VIDEO_EXTENSIONS,
+    "speed_audio": _CONVERT_AUDIO_EXTENSIONS,
     "trim_audio": _AUDIO_EXTENSIONS,
     "transcribe": _TRANSCRIBE_EXTENSIONS,
     "convert_video": _CONVERT_VIDEO_EXTENSIONS,
@@ -118,6 +124,8 @@ _LOCAL_EXTENSION_ERRORS = {
     "audio": "Usa un archivo con extensión MP4.",
     "trim": "Usa un archivo con extensión MP4.",
     "compress": "Usa un archivo con extensión MP4.",
+    "speed": "Usa un archivo con extensión MP4.",
+    "speed_audio": _SPEED_AUDIO_EXTENSION_ERROR,
     "trim_audio": "Usa un archivo MP3, WAV o M4A.",
     "transcribe": "Usa un archivo MP3, WAV o M4A.",
     "convert_video": _CONVERT_VIDEO_EXTENSION_ERROR,
@@ -127,6 +135,10 @@ _PREVIEW_MEDIA_TYPES = {
     ".mp3": "audio/mpeg",
     ".wav": "audio/wav",
     ".m4a": "audio/mp4",
+    ".flac": "audio/flac",
+    ".ogg": "audio/ogg",
+    ".opus": "audio/ogg",
+    ".aac": "audio/aac",
     ".m4v": "video/mp4",
     ".mov": "video/quicktime",
     ".webm": "video/webm",
@@ -143,6 +155,8 @@ def parse_options(
     | AudioOptions
     | TrimOptions
     | CompressOptions
+    | SpeedOptions
+    | SpeedAudioOptions
     | TranscribeOptions
     | ConvertAudioOptions
     | ConvertVideoOptions
@@ -152,6 +166,8 @@ def parse_options(
         "audio": AudioOptions,
         "trim": TrimOptions,
         "compress": CompressOptions,
+        "speed": SpeedOptions,
+        "speed_audio": SpeedAudioOptions,
         "trim_audio": TrimOptions,
         "transcribe": TranscribeOptions,
         "convert_audio": ConvertAudioOptions,
@@ -206,6 +222,10 @@ def _validate_uploads(tool: str, files: list[UploadFile], settings: Settings) ->
                 detail="Selecciona un solo archivo de audio.",
             )
         allowed_extensions = _TRANSCRIBE_EXTENSIONS
+    elif tool == "speed_audio":
+        if len(files) != 1:
+            raise HTTPException(status_code=422, detail="Selecciona un solo archivo de audio.")
+        allowed_extensions = _CONVERT_AUDIO_EXTENSIONS
     elif tool == "convert_audio":
         if len(files) > settings.max_convert_audio_files:
             raise HTTPException(
@@ -231,6 +251,8 @@ def _validate_uploads(tool: str, files: list[UploadFile], settings: Settings) ->
                 detail = "Usa archivos PNG, JPEG o WebP."
             elif tool in ("trim_audio", "transcribe"):
                 detail = "Usa un archivo MP3, WAV o M4A."
+            elif tool == "speed_audio":
+                detail = _SPEED_AUDIO_EXTENSION_ERROR
             elif tool == "convert_audio":
                 detail = _CONVERT_AUDIO_EXTENSION_ERROR
             elif tool == "convert_video":
@@ -526,6 +548,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 "audio",
                 "trim",
                 "compress",
+                "speed",
+                "speed_audio",
                 "trim_audio",
                 "transcribe",
                 "convert_audio",
@@ -549,7 +573,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 else limits.max_convert_audio_bytes
                 if tool == "convert_audio"
                 else limits.max_audio_bytes
-                if tool in {"trim_audio", "transcribe"}
+                if tool in {"trim_audio", "transcribe", "speed_audio"}
                 else limits.max_video_bytes
             )
             batch_limit = (
@@ -558,7 +582,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 else limits.max_convert_audio_batch_bytes
                 if tool == "convert_audio"
                 else limits.max_audio_bytes
-                if tool in {"trim_audio", "transcribe"}
+                if tool in {"trim_audio", "transcribe", "speed_audio"}
                 else limits.max_video_bytes
             )
             total_bytes = 0
@@ -637,6 +661,24 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                     return run_transcription(
                         job.id, source, original_name, worker_options, destination
                     )
+                if tool == "speed_audio":
+                    return change_audio_speed(
+                        source,
+                        original_name,
+                        worker_options,
+                        destination,
+                        limits,
+                        on_progress=report_progress,
+                    )
+                if tool == "speed":
+                    return change_speed(
+                        source,
+                        original_name,
+                        worker_options,
+                        destination,
+                        limits,
+                        on_progress=report_progress,
+                    )
                 if tool == "compress":
                     return compress_video(
                         source,
@@ -712,7 +754,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             raise HTTPException(status_code=422, detail="No se pudo leer el archivo.") from exc
         size_limit = (
             limits.max_audio_bytes
-            if payload.tool in {"trim_audio", "transcribe"}
+            if payload.tool in {"trim_audio", "transcribe", "speed_audio"}
             else limits.max_video_bytes
         )
         if size > size_limit:
@@ -776,9 +818,14 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         def build() -> list[float]:
             ffprobe = _find_executable("ffprobe")
             ffmpeg = _find_executable("ffmpeg")
-            source_path, _name, _metadata, duration, demuxer = _validate_audio_source(
-                source, source.name, limits, ffprobe
-            )
+            if tool == "speed_audio":
+                source_path, _name, _metadata, duration, demuxer = validate_convert_audio_source(
+                    source, source.name, limits, ffprobe, limits.max_audio_bytes
+                )
+            else:
+                source_path, _name, _metadata, duration, demuxer = _validate_audio_source(
+                    source, source.name, limits, ffprobe
+                )
             return runner.peaks(
                 ffmpeg,
                 source_path,
@@ -827,6 +874,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 "audio": extract_audio,
                 "trim": trim_video,
                 "compress": compress_video,
+                "speed": change_speed,
+                "speed_audio": change_audio_speed,
                 "trim_audio": trim_audio,
                 "convert_video": convert_video,
             }.get(payload.tool)
@@ -887,7 +936,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             raise HTTPException(status_code=422, detail=_LOCAL_EXTENSION_ERRORS[payload.tool])
         size_limit = (
             limits.max_audio_bytes
-            if payload.tool in {"trim_audio", "transcribe"}
+            if payload.tool in {"trim_audio", "transcribe", "speed_audio"}
             else limits.max_video_bytes
         )
         if payload.size > size_limit:
