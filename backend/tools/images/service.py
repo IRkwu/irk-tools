@@ -18,6 +18,7 @@ from ...core.jobs import (
     safe_output_name,
 )
 from .schemas import ImageOptions
+from .strip import strip_image
 
 
 _FORMATS = {
@@ -25,6 +26,20 @@ _FORMATS = {
     "webp": ("WEBP", "image/webp"),
     "jpg": ("JPEG", "image/jpeg"),
 }
+
+_SAME_TYPES = {
+    "PNG": ("image/png", {"png"}),
+    "JPEG": ("image/jpeg", {"jpg", "jpeg"}),
+    "MPO": ("image/jpeg", {"jpg", "jpeg"}),
+    "WEBP": ("image/webp", {"webp"}),
+}
+
+
+def _output_extension(original_name: str, image_format: str) -> str:
+    if image_format != "same":
+        return image_format
+    suffix = Path(str(original_name).replace("\\", "/")).suffix.lower().lstrip(".")
+    return suffix if suffix in {"png", "jpg", "jpeg", "webp"} else "png"
 
 
 def _contained_size(
@@ -141,6 +156,28 @@ def _safe_error(safe_name: str, detail: str = "No se pudo procesar") -> Processi
     return ProcessingError(f"{detail} la imagen {safe_name}.")
 
 
+def _strip_image_file(
+    source_path: str | Path, output_path: Path, output_name: str, limits: Settings
+) -> str:
+    with Image.open(source_path) as decoded:
+        decoded_format = decoded.format
+        if decoded_format not in _SAME_TYPES:
+            raise _safe_error(output_name, "Formato no compatible para")
+        media_type, extensions = _SAME_TYPES[decoded_format]
+        if output_path.suffix.lower().lstrip(".") not in extensions:
+            raise _safe_error(output_name, "Formato no compatible para")
+        if decoded_format == "MPO":
+            decoded_format = "JPEG"
+        elif getattr(decoded, "is_animated", False) or getattr(decoded, "n_frames", 1) != 1:
+            raise _safe_error(output_name, "No se admiten imágenes animadas como")
+        _check_size(decoded.size, limits, output_name)
+        orientation = decoded.getexif().get(_ORIENTATION)
+    output_path.write_bytes(strip_image(Path(source_path).read_bytes(), decoded_format, orientation))
+    with Image.open(output_path) as check:
+        check.load()
+    return media_type
+
+
 def process_images(
     inputs: Iterable[tuple[str | Path, str]],
     options: ImageOptions,
@@ -151,7 +188,7 @@ def process_images(
 ) -> Result:
     """Convert one or more PNG, JPEG, or WebP images with Pillow."""
     limits = settings or Settings()
-    output_format, media_type = _FORMATS[options.format]
+    output_format, media_type = _FORMATS.get(options.format, ("", ""))
     destination = Path(destination)
     destination.mkdir(parents=True, exist_ok=True)
 
@@ -161,7 +198,7 @@ def process_images(
 
     used_names = {path.name for path in destination.iterdir()}
     output_names = [
-        safe_output_name(original_name, options.format, used_names)
+        safe_output_name(original_name, _output_extension(original_name, options.format), used_names)
         for _source, original_name in entries
     ]
     cancelled = threading.Event()
@@ -175,37 +212,40 @@ def process_images(
             output_path = destination / output_name
             created_paths.append(output_path)
             try:
-                with Image.open(source_path) as decoded:
-                    decoded_format = decoded.format
-                    if decoded_format not in {"PNG", "JPEG", "WEBP"}:
-                        raise _safe_error(output_name, "Formato no compatible para")
-                    if getattr(decoded, "is_animated", False) or getattr(
-                        decoded, "n_frames", 1
-                    ) != 1:
-                        raise _safe_error(output_name, "No se admiten imágenes animadas como")
+                if options.format == "same":
+                    media_type = _strip_image_file(source_path, output_path, output_name, limits)
+                else:
+                    with Image.open(source_path) as decoded:
+                        decoded_format = decoded.format
+                        if decoded_format not in {"PNG", "JPEG", "WEBP"}:
+                            raise _safe_error(output_name, "Formato no compatible para")
+                        if getattr(decoded, "is_animated", False) or getattr(
+                            decoded, "n_frames", 1
+                        ) != 1:
+                            raise _safe_error(output_name, "No se admiten imágenes animadas como")
 
-                    _check_size(decoded.size, limits, output_name)
-                    decoded.load()
-                    oriented = ImageOps.exif_transpose(decoded)
-                    _check_size(oriented.size, limits, output_name)
-                    _check_size(_planned_size(oriented.size, options), limits, output_name)
+                        _check_size(decoded.size, limits, output_name)
+                        decoded.load()
+                        oriented = ImageOps.exif_transpose(decoded)
+                        _check_size(oriented.size, limits, output_name)
+                        _check_size(_planned_size(oriented.size, options), limits, output_name)
 
-                    resized = fit_image(oriented, options)
-                    try:
-                        _check_size(resized.size, limits, output_name)
-                        prepared = _prepare_output(resized, output_format)
+                        resized = fit_image(oriented, options)
                         try:
-                            save_options = metadata_save_options(
-                                decoded, prepared, output_format, options.strip_metadata
-                            )
-                            if output_format in {"JPEG", "WEBP"}:
-                                save_options["quality"] = options.quality
-                            prepared.save(output_path, format=output_format, **save_options)
+                            _check_size(resized.size, limits, output_name)
+                            prepared = _prepare_output(resized, output_format)
+                            try:
+                                save_options = metadata_save_options(
+                                    decoded, prepared, output_format, options.strip_metadata
+                                )
+                                if output_format in {"JPEG", "WEBP"}:
+                                    save_options["quality"] = options.quality
+                                prepared.save(output_path, format=output_format, **save_options)
+                            finally:
+                                if prepared is not resized:
+                                    prepared.close()
                         finally:
-                            if prepared is not resized:
-                                prepared.close()
-                    finally:
-                        resized.close()
+                            resized.close()
             except ProcessingError:
                 raise
             except (OSError, ValueError, SyntaxError, UnidentifiedImageError) as exc:

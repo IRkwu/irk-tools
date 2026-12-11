@@ -1,4 +1,5 @@
 import { metadataSuffix } from '../../shared/metadata-texts.js';
+import { SAME_ACTION } from '../../shared/same-format.js';
 export const MAX_CONVERT_AUDIOS = 20;
 export const MAX_CONVERT_AUDIO_BYTES = 1024 ** 3;
 export const MAX_CONVERT_AUDIO_BATCH_BYTES = 2 * 1024 ** 3;
@@ -61,6 +62,7 @@ export function validateAudioFiles(files, existingCount, existingBytes) {
 
 export function collectConvertAudioOptions(form) {
   const format = form.elements.format.value;
+  if (format === 'same') return { format, channels: 'original', strip_metadata: true };
   const channels = form.elements.channels.value;
   const strip = form.elements.strip_metadata?.checked ?? true;
   const quality = findFormat(format).qualities.length ? form.elements.quality?.value : null;
@@ -96,7 +98,8 @@ export function audioBatchDetail(count, format, quality, channels, strip = true)
   return [head, qualityLabel, channelLabel, count > 1 ? 'ZIP' : '', metadataSuffix(strip)].filter(Boolean).join(' · ');
 }
 
-export function audioActionLabel(count) {
+export function audioActionLabel(count, same = false) {
+  if (same) return SAME_ACTION;
   return count === 1 ? 'Convertir audio' : 'Convertir audios';
 }
 

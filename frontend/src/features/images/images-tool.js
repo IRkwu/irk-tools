@@ -1,5 +1,6 @@
 import { createOptionPicker } from '../../shared/option-picker.js';
 import { metadataSuffix } from '../../shared/metadata-texts.js';
+import { SAME_ACTION, SAME_FORMAT, sameBadge, sameOutput } from '../../shared/same-format.js';
 import { IMAGE_FORMATS, estimateImageBytes, formatBytes, imageOutputName } from './images.js';
 
 function node(tag, className, text) {
@@ -41,7 +42,7 @@ export function createImagesTool({ form }) {
   const batch = form.querySelector('[data-image-stat="batch"]');
   const picker = createOptionPicker({
     root: form.querySelector('#image-format-picker'),
-    options: IMAGE_FORMATS,
+    options: [SAME_FORMAT, ...IMAGE_FORMATS],
     inputName: 'format',
     idPrefix: 'image-format',
     meters: [{ key: 'light', label: 'Liviano' }, { key: 'fidelity', label: 'Fidelidad' }],
@@ -124,13 +125,21 @@ export function createImagesTool({ form }) {
     const format = IMAGE_FORMATS.find(item => item.id === options.format) ?? IMAGE_FORMATS[0];
     const files = entries.map(entry => entry.file);
     const total = files.reduce((sum, file) => sum + file.size, 0);
-    badge.textContent = format.name.toUpperCase();
-    outputName.textContent = imageOutputName(files, format.id);
-    const parts = [entries.length ? `${entries.length} ${entries.length === 1 ? 'imagen' : 'imágenes'} en ${format.name}` : 'Una imagen o un ZIP con el lote'];
-    if (format.id !== 'png') parts.push(`Calidad ${options.quality} %`);
-    parts.push(options.size_mode === 'scale' ? `Escala ${options.scale} %` : 'Tamaño original');
-    parts.push(metadataSuffix(options.strip_metadata !== false));
-    outputDetail.textContent = parts.join(' · ');
+    if (options.format === 'same') {
+      const names = files.map(file => file.name);
+      const output = sameOutput('image', names);
+      badge.textContent = sameBadge(names);
+      outputName.textContent = output.name;
+      outputDetail.textContent = output.detail;
+    } else {
+      badge.textContent = format.name.toUpperCase();
+      outputName.textContent = imageOutputName(files, format.id);
+      const parts = [entries.length ? `${entries.length} ${entries.length === 1 ? 'imagen' : 'imágenes'} en ${format.name}` : 'Una imagen o un ZIP con el lote'];
+      if (format.id !== 'png') parts.push(`Calidad ${options.quality} %`);
+      parts.push(options.size_mode === 'scale' ? `Escala ${options.scale} %` : 'Tamaño original');
+      parts.push(metadataSuffix(options.strip_metadata !== false));
+      outputDetail.textContent = parts.join(' · ');
+    }
     const measured = entries.filter(entry => entry.width && entry.height);
     const showsSelected = Boolean(selected && selected.width);
     const reference = showsSelected ? selected : measured.reduce((best, entry) => !best || entry.width * entry.height > best.width * best.height ? entry : best, null);
@@ -150,7 +159,7 @@ export function createImagesTool({ form }) {
   return {
     renderFiles,
     renderSummary,
-    actionLabel: count => (count === 1 ? 'Convertir imagen' : 'Convertir imágenes'),
+    actionLabel: (count, same = false) => (same ? SAME_ACTION : count === 1 ? 'Convertir imagen' : 'Convertir imágenes'),
     setDisabled(disabled) {
       picker.setDisabled(disabled);
       list.querySelectorAll('[data-select-image]').forEach(button => { button.disabled = disabled; });

@@ -32,6 +32,7 @@ import { createConvertVideoControls } from './features/convert/video-controls.js
 import { scanMetadata } from './shared/metadata-scan.js';
 import { mediaInfoSummary, metadataRow, summarizeScans } from './shared/metadata-texts.js';
 import { createMetadataCard } from './shared/metadata-card.js';
+import { SAME_ACTION, SAME_FORMAT_LABEL, sameBadge } from './shared/same-format.js';
 
 const TOOL_INFO = {
   images: {
@@ -40,7 +41,7 @@ const TOOL_INFO = {
     intro: 'Cambia el formato de imágenes, audios y videos.',
     action: 'Convertir imágenes',
     progressLabel: 'Convirtiendo',
-    format: options => options.format.toUpperCase()
+    format: options => options.format === 'same' ? SAME_FORMAT_LABEL : options.format.toUpperCase()
   },
   convert_audio: {
     label: 'Convertir',
@@ -48,7 +49,7 @@ const TOOL_INFO = {
     intro: 'Cambia el formato de imágenes, audios y videos.',
     action: 'Convertir audios',
     progressLabel: 'Convirtiendo audios',
-    format: options => (options.format ?? 'mp3').toUpperCase()
+    format: options => options.format === 'same' ? SAME_FORMAT_LABEL : (options.format ?? 'mp3').toUpperCase()
   },
   convert_video: {
     label: 'Convertir',
@@ -56,7 +57,7 @@ const TOOL_INFO = {
     intro: 'Cambia el formato de imágenes, audios y videos.',
     action: 'Convertir video',
     progressLabel: 'Convirtiendo video',
-    format: options => ({ mp4: 'MP4', webm: 'WebM', mov: 'MOV', mkv: 'MKV' })[options.format] ?? 'MP4'
+    format: options => options.format === 'same' ? SAME_FORMAT_LABEL : ({ mp4: 'MP4', webm: 'WebM', mov: 'MOV', mkv: 'MKV' })[options.format] ?? 'MP4'
   },
   audio: {
     label: 'Extraer audio',
@@ -278,9 +279,9 @@ function readRawOptions(tool) {
     state.images.options = {
       format: form.elements.format.value,
       quality: form.elements.quality.value,
-      size_mode: form.elements.resize.checked ? 'scale' : 'original',
+      size_mode: form.elements.format.value !== 'same' && form.elements.resize.checked ? 'scale' : 'original',
       scale: form.elements.scale.value,
-      strip_metadata: form.elements.strip_metadata.checked
+      strip_metadata: form.elements.format.value === 'same' || form.elements.strip_metadata.checked
     };
   } else if (tool === 'audio') {
     state.audio.options = collectAudioOptions(form);
@@ -465,7 +466,7 @@ function renderGenericSummary() {
     detail.textContent = 'En procesamiento';
     note.textContent = 'Puedes cambiar de herramienta; el resultado se guardará aquí.';
   } else if (selected.length) {
-    badge.textContent = TOOL_INFO[tool].format(toolState.options);
+    badge.textContent = toolState.options.format === 'same' ? sameBadge(selected.map(entry => entry.file.name)) : TOOL_INFO[tool].format(toolState.options);
     name.textContent = selected.length === 1 ? selected[0].file.name : `${selected.length} ${noun} ${noun === 'audios' ? 'seleccionados' : 'seleccionadas'}`;
     meta.textContent = selected.length === 1 ? entryMeta(selected[0]) : `${selected.length} archivos · ${formatBytes(selected.reduce((sum, entry) => sum + entry.file.size, 0))}`;
     format.textContent = TOOL_INFO[tool].format(toolState.options);
@@ -599,9 +600,9 @@ function imageSummaryOptions(form) {
   return {
     format: form.elements.format.value,
     quality: Number(form.elements.quality.value),
-    size_mode: form.elements.resize.checked ? 'scale' : 'original',
+    size_mode: form.elements.format.value !== 'same' && form.elements.resize.checked ? 'scale' : 'original',
     scale: Number(form.elements.scale.value),
-    strip_metadata: form.elements.strip_metadata.checked
+    strip_metadata: form.elements.format.value === 'same' || form.elements.strip_metadata.checked
   };
 }
 
@@ -630,11 +631,14 @@ function render() {
     if (uploading && !state[key].error) feedback.classList.add('is-info');
     const processButton = form.querySelector('.primary-button');
     const editor = mediaControllers.get(key)?.editor;
+    const same = form.elements.format?.value === 'same';
     processButton.textContent = key === 'images'
-      ? imagesTool.actionLabel(state.images.files.length)
+      ? imagesTool.actionLabel(state.images.files.length, same)
       : key === 'convert_audio'
-        ? audioActionLabel(state.convert_audio.files.length)
-        : editor && form.elements.mode.value === 'delete' ? 'Eliminar selección' : TOOL_INFO[key].action;
+        ? audioActionLabel(state.convert_audio.files.length, same)
+        : key === 'convert_video' && same
+          ? SAME_ACTION
+          : editor && form.elements.mode.value === 'delete' ? 'Eliminar selección' : TOOL_INFO[key].action;
     processButton.disabled = state[key].files.length === 0 || state[key].files.some(entry => entry.upload) || Boolean(active) || pickingFile || Boolean(editor?.coversWholeFile());
     form.querySelectorAll('input:not([data-transcript-control]):not([name="kind"]), select, [data-choose], [data-clear], [data-remove-file], [data-play-selection], [data-time-range], [data-media-toggle]').forEach(control => {
       control.disabled = isControlDisabled(control, active, previewControllers.get(key)) || (pickingFile && control.matches('[data-choose]'));
@@ -648,7 +652,11 @@ function render() {
   convertVideoControls.setDisabled(Boolean(active));
   convertAudioControls.render(state.convert_audio.files);
   ['audio', 'trim', 'trim_audio', 'compress', 'convert_video'].forEach(renderMediaDetails);
-  metaCards.forEach((card, key) => card.render(forms.get(key).elements.strip_metadata.checked, metadataSummary(key), state[key].files.length));
+  metaCards.forEach((card, key) => {
+    const form = forms.get(key);
+    const locked = form.elements.format.value === 'same';
+    card.render(locked || form.elements.strip_metadata.checked, metadataSummary(key), state[key].files.length, locked);
+  });
   renderCompressProblem();
   transcribeTool.render(active);
   if (active) {

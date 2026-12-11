@@ -29,6 +29,7 @@ export function validateVideoFile(file, maxBytes) {
 }
 
 export function collectConvertVideoOptions(form) {
+  if (form.elements.format.value === 'same') return { format: 'same', quality: 'copy', strip_metadata: true };
   return { format: form.elements.format.value, quality: form.elements.quality.value, strip_metadata: form.elements.strip_metadata?.checked ?? true };
 }
 

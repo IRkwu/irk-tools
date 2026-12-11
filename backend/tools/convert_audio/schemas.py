@@ -4,6 +4,8 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, model_validator
 
+from ...shared.same_format import SAME_FORMAT_AUDIO_ERROR, SAME_FORMAT_STRIP_ERROR
+
 QUALITIES: dict[str, tuple[str, ...]] = {
     "mp3": ("vbr", "320", "192"),
     "m4a": ("256", "192", "128"),
@@ -16,13 +18,19 @@ QUALITIES: dict[str, tuple[str, ...]] = {
 class ConvertAudioOptions(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    format: Literal["mp3", "m4a", "opus", "flac", "wav"] = "mp3"
+    format: Literal["same", "mp3", "m4a", "opus", "flac", "wav"] = "mp3"
     quality: Literal["vbr", "320", "256", "192", "128", "96", "48"] | None = None
     channels: Literal["original", "mono", "stereo"] = "original"
     strip_metadata: bool = True
 
     @model_validator(mode="after")
     def _quality_matches_format(self) -> "ConvertAudioOptions":
+        if self.format == "same":
+            if not self.strip_metadata:
+                raise ValueError(SAME_FORMAT_STRIP_ERROR)
+            if self.quality is not None or self.channels != "original":
+                raise ValueError(SAME_FORMAT_AUDIO_ERROR)
+            return self
         allowed = QUALITIES[self.format]
         if not allowed:
             if self.quality is not None:
