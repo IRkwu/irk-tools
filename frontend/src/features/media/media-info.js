@@ -1,3 +1,5 @@
+import { videoCodecLabel, videoCodecs } from './video-output.js';
+
 const MP3_KBPS = { vbr: 190, 320: 320, 192: 192 };
 
 const known = value => Number.isFinite(value) && value > 0;
@@ -34,18 +36,18 @@ export function estimateTrimVideoBytes(size, duration, outputSeconds) {
     : null;
 }
 
-export function trimAudioOutputDetail(info) {
+export function trimAudioOutputDetail(info, label = 'Audio MP3 VBR') {
   const data = info ?? {};
-  return joinParts(['Audio MP3 VBR', formatSampleRate(data.sample_rate), formatChannels(data.channels)]);
+  return joinParts([label, formatSampleRate(data.sample_rate), formatChannels(data.channels)]);
 }
 
-export function videoOutputDetail(info) {
+export function videoOutputDetail(info, name) {
   const data = info ?? {};
   const channels = formatChannels(data.channels);
   return joinParts([
-    'H.264/AAC',
+    videoCodecLabel(name),
     formatResolution(data.width, data.height),
     formatFps(data.fps),
-    channels && `AAC ${channels.toLowerCase()}`
+    channels && `${videoCodecs(name).audio} ${channels.toLowerCase()}`
   ]);
 }

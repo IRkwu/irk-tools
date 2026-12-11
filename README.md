@@ -15,23 +15,23 @@ Convierte imágenes entre PNG, JPG y WebP, de una en una o por lotes. La galerí
 - **Descarga:** una imagen se descarga directamente y varias se entregan en un ZIP.
 - **Límites:** hasta 50 imágenes, 25 MiB por imagen, 250 MiB por lote, 8192 px por lado y 32 megapíxeles. No admite imágenes animadas.
 
-### MP4 a MP3
+### Extraer audio
 
-Extrae la primera pista de audio de un video MP4 y la guarda como MP3. Se puede elegir calidad alta variable (VBR), 320 kbps o 192 kbps. Acepta archivos de hasta 75 GiB.
+Extrae la primera pista de audio de un video MP4, M4V, MOV, MKV, WebM o AVI y la guarda como MP3, M4A, OPUS, FLAC o WAV. MP3 ofrece calidad alta variable (VBR), 320 kbps o 192 kbps; M4A, 256, 192 o 128 kbps; OPUS, 128, 96 o 48 kbps. FLAC y WAV no tienen calidad que elegir. Acepta archivos de hasta 75 GiB.
 
 ### Recortar video
 
-Guarda un fragmento de un video MP4 a partir de un inicio y un fin, escritos en segundos o como `HH:MM:SS.mmm`. Antes de procesarlo se puede reproducir la selección.
+Guarda un fragmento de un video MP4, M4V, MOV, MKV, WebM o AVI a partir de un inicio y un fin, escritos en segundos o como `HH:MM:SS.mmm`. Antes de procesarlo se puede reproducir la selección.
 
-El resultado se recodifica a MP4 con H.264 y AAC. Esto hace que el corte sea preciso y compatible, aunque tarda más que copiar el video sin recodificar. Acepta archivos de hasta 75 GiB.
+El resultado se recodifica en el mismo formato que el original: H.264 y AAC en MP4, M4V, MOV y MKV; VP9 y Opus en WebM; H.264 y MP3 en AVI. Esto hace que el corte sea preciso y compatible, aunque tarda más que copiar el video sin recodificar. Acepta archivos de hasta 75 GiB.
 
 ### Recortar audio
 
-Guarda un fragmento de un archivo MP3, WAV o M4A, con el mismo formato de tiempos y la misma reproducción previa que el recorte de video. El resultado siempre es un MP3 de calidad alta variable. Acepta archivos de hasta 5 GiB.
+Guarda un fragmento de un archivo MP3, WAV, M4A, FLAC, OGG, OPUS o AAC, con el mismo formato de tiempos y la misma reproducción previa que el recorte de video. El resultado se recodifica en el mismo formato que el original. Acepta archivos de hasta 5 GiB.
 
 ### Transcribir audio
 
-Convierte un audio MP3, WAV o M4A en texto con Whisper, de forma local. WAV y M4A se convierten antes a MP3, que es el formato que guarda la biblioteca. El texto aparece a medida que avanza el proceso, y la transcripción se puede cancelar en cualquier momento.
+Convierte un audio MP3, WAV, M4A, FLAC, OGG, OPUS o AAC en texto con Whisper, de forma local. Los formatos distintos de MP3 se convierten antes a MP3, que es el formato que guarda la biblioteca. El texto aparece a medida que avanza el proceso, y la transcripción se puede cancelar en cualquier momento.
 
 - **Modelos:** Small es el equilibrado y viene por defecto, Base es más rápido y menos preciso, y Turbo es más preciso pero usa más memoria de GPU.
 - **Idioma:** español, inglés, portugués o detección automática.

@@ -1,4 +1,5 @@
 import { formatFps, formatResolution } from './media-info.js';
+import { videoCodecLabel, videoCodecs, videoOutputName } from './video-output.js';
 
 export const MIB = 1024 ** 2;
 export const AUDIO_BPS = 128000;
@@ -211,18 +212,18 @@ export function compressProblem(info, sizeBytes, options) {
 }
 
 export function compressOutputName(name) {
-  return `${name.replace(/\.[^.]+$/, '')}-comprimido.mp4`;
+  return videoOutputName(name, '-comprimido');
 }
 
-export function compressOutputDetail(info, options) {
+export function compressOutputDetail(info, options, name) {
   const audio = keepsAudio(info, options);
   const dims = outputDimensions(info, options.resolution);
   const fps = outputFps(info, options.fps);
   return [
-    audio ? 'H.264/AAC' : 'H.264',
+    videoCodecLabel(name, audio),
     dims && formatResolution(dims.width, dims.height),
     fps && formatFps(fps),
-    audio ? 'AAC 128 kbps' : 'Sin audio'
+    audio ? `${videoCodecs(name).audio} 128 kbps` : 'Sin audio'
   ].filter(Boolean).join(' · ');
 }
 

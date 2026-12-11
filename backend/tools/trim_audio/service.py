@@ -11,8 +11,9 @@ from ...shared.ffmpeg import (
     _ignore_progress,
     _run_output,
     _used_names,
-    _validate_audio_source,
+    validate_convert_audio_source,
 )
+from ...shared.audio_output import AUDIO_MEDIA_TYPES, audio_codec_args
 from ...shared.trim import _validated_trim_range, audio_concat_filter, kept_segments
 
 
@@ -25,15 +26,16 @@ def trim_audio(
     *,
     on_progress: ProgressCallback = _ignore_progress,
 ) -> Result:
-    """Transcode a requested time range from MP3, WAV, or M4A into MP3."""
+    """Transcode a requested time range from an audio file into the same format."""
     limits = settings or Settings()
     ffmpeg = _find_executable("ffmpeg")
     ffprobe = _find_executable("ffprobe")
-    source_path, display_name, _metadata, duration, demuxer = _validate_audio_source(
+    source_path, display_name, _metadata, duration, demuxer = validate_convert_audio_source(
         source,
         original_filename,
         limits,
         ffprobe,
+        limits.max_audio_bytes,
     )
     start, end = _validated_trim_range(options, duration, display_name)
     segments = (
@@ -45,8 +47,9 @@ def trim_audio(
     output_dir = Path(destination).resolve()
     output_dir.mkdir(parents=True, exist_ok=True)
     used_names = _used_names(output_dir)
-    trim_name = f"{Path(display_name).stem}-recorte.mp3"
-    output_name = safe_output_name(trim_name, "mp3", used_names)
+    extension = Path(display_name).suffix[1:]
+    trim_name = f"{Path(display_name).stem}-recorte.{extension}"
+    output_name = safe_output_name(trim_name, extension, used_names)
     output = output_dir / output_name
     if segments is None:
         output_seconds = end - start
@@ -68,10 +71,7 @@ def trim_audio(
             "-map",
             "0:a:0",
             "-vn",
-            "-c:a",
-            "libmp3lame",
-            "-q:a",
-            "2",
+            *audio_codec_args(extension),
             str(output),
         ]
     else:
@@ -92,10 +92,7 @@ def trim_audio(
             "-map",
             "[a]",
             "-vn",
-            "-c:a",
-            "libmp3lame",
-            "-q:a",
-            "2",
+            *audio_codec_args(extension),
             str(output),
         ]
     _run_output(
@@ -108,4 +105,4 @@ def trim_audio(
         output_seconds,
         on_progress,
     )
-    return Result(output, output.name, "audio/mpeg")
+    return Result(output, output.name, AUDIO_MEDIA_TYPES[extension])

@@ -4,8 +4,9 @@ import {
   estimateCompressBytes, formatTarget, fpsChoices, parseTargetMib, reductionLabel, resolutionChoices, resolveCompressOptions,
   sanitizeTarget, addsSecondSeparator, sizePresets, sliderToTarget, targetRange, targetToSlider, targetUnit
 } from './compress-options.js';
+import { videoCodecs, videoFormatName } from './video-output.js';
 
-const EMPTY_DETAIL = 'Video MP4 H.264/AAC · El resultado listo se mostrará en el panel lateral.';
+const EMPTY_DETAIL = 'Mismo formato que el original · El resultado listo se mostrará en el panel lateral.';
 const ESTIMATE_NOTES = {
   size: 'El resultado queda cerca del objetivo, normalmente un poco por debajo.',
   quality: 'Estimación aproximada: el tamaño final suele quedar a ±15 %.'
@@ -181,12 +182,13 @@ export function createCompressControls({ form, clock, formatBytes }) {
     form.querySelector('[data-compress-note]').textContent = MODE_NOTES[options.mode];
     form.querySelector('#compress-audio-detail').textContent = options.remove_audio
       ? 'El video se guardará sin sonido'
-      : 'Conserva el audio en AAC 128 kbps';
+      : `Conserva el audio en ${videoCodecs(entry?.file.name).audio} 128 kbps`;
     target.style.setProperty('--digits', String(Math.max(1, target.value.length)));
     form.querySelector('[data-compress-size-of]').textContent = sizeBytes ? `de ${formatBytes(sizeBytes)}` : '';
     renderSize(sizeBytes);
     form.querySelector('[data-output-name]').textContent = entry ? compressOutputName(entry.file.name) : 'Archivo de salida';
-    form.querySelector('[data-output-detail]').textContent = entry ? compressOutputDetail(details, options) : EMPTY_DETAIL;
+    form.querySelector('[data-output-detail]').textContent = entry ? compressOutputDetail(details, options, entry.file.name) : EMPTY_DETAIL;
+    form.querySelector('[data-output-badge]').textContent = entry ? videoFormatName(entry.file.name) : 'Video';
     form.querySelector('[data-stat-duration]').textContent = entry && details.duration ? clock(details.duration) : '—';
     form.querySelector('[data-stat-original]').textContent = sizeBytes ? formatBytes(sizeBytes) : '—';
     showEstimate(entry ? estimateCompressBytes(details, sizeBytes, options) : null, sizeBytes, options.mode);

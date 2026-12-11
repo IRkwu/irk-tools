@@ -26,32 +26,25 @@ root.destroy()
 sys.stdout.buffer.write(path.encode("utf-8"))
 """
 
-_VIDEO_DIALOG = ("Seleccionar video MP4", "Video MP4", ("*.mp4",))
+_VIDEO_DIALOG = (
+    "Seleccionar video",
+    "Video MP4, MOV, MKV, WebM o AVI",
+    ("*.mp4", "*.m4v", "*.mov", "*.mkv", "*.webm", "*.avi"),
+)
+_AUDIO_DIALOG = (
+    "Seleccionar audio",
+    "Audio MP3, WAV, M4A, FLAC, OGG, OPUS o AAC",
+    ("*.mp3", "*.wav", "*.m4a", "*.flac", "*.ogg", "*.opus", "*.aac"),
+)
 _PICKER_DIALOGS = {
     "audio": _VIDEO_DIALOG,
     "trim": _VIDEO_DIALOG,
     "compress": _VIDEO_DIALOG,
     "speed": _VIDEO_DIALOG,
-    "speed_audio": (
-        "Seleccionar audio",
-        "Audio MP3, WAV, M4A, FLAC, OGG, OPUS o AAC",
-        ("*.mp3", "*.wav", "*.m4a", "*.flac", "*.ogg", "*.opus", "*.aac"),
-    ),
-    "trim_audio": (
-        "Seleccionar audio",
-        "Audio MP3, WAV o M4A",
-        ("*.mp3", "*.wav", "*.m4a"),
-    ),
-    "transcribe": (
-        "Seleccionar audio",
-        "Audio MP3, WAV o M4A",
-        ("*.mp3", "*.wav", "*.m4a"),
-    ),
-    "convert_video": (
-        "Seleccionar video",
-        "Video MP4, MOV, MKV, WebM o AVI",
-        ("*.mp4", "*.m4v", "*.mov", "*.mkv", "*.webm", "*.avi"),
-    ),
+    "speed_audio": _AUDIO_DIALOG,
+    "trim_audio": _AUDIO_DIALOG,
+    "transcribe": _AUDIO_DIALOG,
+    "convert_video": _VIDEO_DIALOG,
 }
 
 

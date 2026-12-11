@@ -1,3 +1,5 @@
+import { videoCodecLabel, videoExtension, videoFormatName } from './video-output.js';
+
 export const MIN_SPEED = 0.25;
 export const MAX_SPEED = 4;
 export const SPEED_PRESETS = [0.25, 0.5, 0.75, 1.5, 2, 4];
@@ -75,13 +77,13 @@ export function previewHint(speed, audio) {
   return `La vista previa se reproduce a ${formatSpeed(speed)}× ${PREVIEW_TEXT[audio]}.`;
 }
 
-export function speedOutputName(name, speed, extension = 'mp4') {
+export function speedOutputName(name, speed, extension = videoExtension(name) ?? 'mp4') {
   return `${name.replace(/\.[^.]+$/, '')}-${round2(speed)}x.${extension}`;
 }
 
-export function speedOutputDetail(info, options) {
+export function speedOutputDetail(info, options, name) {
   const audio = effectiveAudio(info, options.audio);
-  return [audio === 'none' ? 'Video MP4 H.264' : 'Video MP4 H.264/AAC', `${formatSpeed(options.speed)}×`, AUDIO_TEXT[audio]].join(' · ');
+  return [`Video ${videoFormatName(name)} ${videoCodecLabel(name, audio !== 'none')}`, `${formatSpeed(options.speed)}×`, AUDIO_TEXT[audio]].join(' · ');
 }
 
 export function estimateSpeedBytes(info, sizeBytes, options) {
@@ -103,6 +105,17 @@ export function audioExtension(name) {
   const match = /\.([^.]+)$/.exec(String(name ?? ''));
   const extension = match ? match[1].toLowerCase() : '';
   return Object.hasOwn(AUDIO_FORMATS, extension) ? extension : null;
+}
+
+export function audioFormatLabel(name) {
+  return AUDIO_FORMATS[audioExtension(name)]?.label ?? 'Audio';
+}
+
+export function estimateTrimAudioBytes(name, sizeBytes, duration, seconds) {
+  const format = AUDIO_FORMATS[audioExtension(name)];
+  if (!format || !known(seconds)) return null;
+  if (format.bps === null) return known(sizeBytes) && known(duration) ? Math.round(sizeBytes * seconds / duration) : null;
+  return Math.round(seconds * format.bps / 8);
 }
 
 export function audioSpeedOutputName(name, speed) {

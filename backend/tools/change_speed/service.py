@@ -4,6 +4,7 @@ from pathlib import Path
 
 from ...core.config import Settings
 from ...core.jobs import Result, safe_output_name
+from ...shared.audio_output import AUDIO_MEDIA_TYPES, audio_codec_args
 from ...shared.ffmpeg import (
     ProgressCallback,
     _find_executable,
@@ -15,6 +16,14 @@ from ...shared.ffmpeg import (
     validate_convert_audio_source,
 )
 from ...shared.media_info import summarize_media
+from ...shared.video_output import (
+    VIDEO_MEDIA_TYPES,
+    audio_encoder_args,
+    container_args,
+    video_encoder_args,
+    video_extension,
+    video_quality_args,
+)
 from .schemas import SpeedAudioOptions, SpeedOptions
 
 CRF = 20
@@ -22,18 +31,6 @@ AUDIO_KBPS = 128
 DEFAULT_SAMPLE_RATE = 48000
 _EVEN_PAD = "pad=ceil(iw/2)*2:ceil(ih/2)*2"
 _OPERATION = "cambiar la velocidad de"
-AUDIO_MEDIA_TYPES = {
-    "mp3": "audio/mpeg",
-    "m4a": "audio/mp4",
-    "aac": "audio/aac",
-    "flac": "audio/flac",
-    "wav": "audio/wav",
-    "ogg": "audio/ogg",
-    "opus": "audio/ogg",
-}
-MP3_VBR_QUALITY = "2"
-AAC_KBPS = 192
-OPUS_KBPS = 160
 
 
 def _number(value: float) -> str:
@@ -78,20 +75,6 @@ def speed_output_name(stem: str, speed: float, extension: str = "mp4") -> str:
     return f"{stem}-{speed_label(speed)}x.{extension}"
 
 
-def audio_codec_args(extension: str) -> list[str]:
-    if extension == "mp3":
-        return ["-c:a", "libmp3lame", "-q:a", MP3_VBR_QUALITY]
-    if extension == "m4a":
-        return ["-c:a", "aac", "-b:a", f"{AAC_KBPS}k", "-movflags", "+faststart"]
-    if extension == "aac":
-        return ["-c:a", "aac", "-b:a", f"{AAC_KBPS}k"]
-    if extension in ("ogg", "opus"):
-        return ["-c:a", "libopus", "-b:a", f"{OPUS_KBPS}k"]
-    if extension == "flac":
-        return ["-c:a", "flac"]
-    return ["-c:a", "pcm_s16le"]
-
-
 def change_speed(
     source: str | Path,
     original_filename: str | Path,
@@ -104,7 +87,7 @@ def change_speed(
     limits = settings or Settings()
     ffmpeg = _find_executable("ffmpeg")
     ffprobe = _find_executable("ffprobe")
-    source_path, display_name, metadata, duration = _validate_video_source(
+    source_path, display_name, metadata, duration, demuxer = _validate_video_source(
         source,
         original_filename,
         limits,
@@ -118,12 +101,15 @@ def change_speed(
     )
     output_dir = Path(destination).resolve()
     output_dir.mkdir(parents=True, exist_ok=True)
+    extension = video_extension(display_name)
     output_name = safe_output_name(
-        speed_output_name(Path(display_name).stem, options.speed), "mp4", _used_names(output_dir)
+        speed_output_name(Path(display_name).stem, options.speed, extension),
+        extension,
+        _used_names(output_dir),
     )
     output = output_dir / output_name
     audio_args = (
-        ["-map", "0:a:0", "-af", audio, "-c:a", "aac", "-b:a", f"{AUDIO_KBPS}k"]
+        ["-map", "0:a:0", "-af", audio, *audio_encoder_args(extension, AUDIO_KBPS)]
         if audio
         else ["-an"]
     )
@@ -135,24 +121,19 @@ def change_speed(
         "-protocol_whitelist",
         "file,pipe",
         "-f",
-        "mov",
+        demuxer,
         "-i",
         str(source_path),
         "-map",
         "0:v:0",
         "-vf",
         video_filter(options.speed, info["fps"]),
-        "-c:v",
-        "libx264",
-        "-preset",
-        "veryfast",
-        "-crf",
-        str(CRF),
+        *video_encoder_args(extension, "veryfast"),
+        *video_quality_args(extension, CRF),
         "-pix_fmt",
         "yuv420p",
         *audio_args,
-        "-movflags",
-        "+faststart",
+        *container_args(extension),
         str(output),
     ]
     _run_output(
@@ -165,7 +146,7 @@ def change_speed(
         duration / options.speed,
         on_progress,
     )
-    return Result(output, output.name, "video/mp4")
+    return Result(output, output.name, VIDEO_MEDIA_TYPES[extension])
 
 
 def change_audio_speed(

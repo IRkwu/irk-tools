@@ -15,7 +15,7 @@ from ...shared.ffmpeg import (
 )
 
 
-_MEDIA_TYPES = {"mp3": "audio/mpeg", "m4a": "audio/mp4", "wav": "audio/wav"}
+_MEDIA_TYPES = {"mp3": "audio/mpeg", "m4a": "audio/mp4", "opus": "audio/ogg", "flac": "audio/flac", "wav": "audio/wav"}
 
 
 def _codec_args(options: AudioOptions, first_audio: dict) -> list[str]:
@@ -27,6 +27,10 @@ def _codec_args(options: AudioOptions, first_audio: dict) -> list[str]:
         if first_audio.get("codec_name") == "aac":
             return ["-c:a", "copy", "-movflags", "+faststart"]
         return ["-c:a", "aac", "-b:a", f"{options.quality}k", "-movflags", "+faststart"]
+    if options.format == "opus":
+        return ["-c:a", "libopus", "-b:a", f"{options.quality}k"]
+    if options.format == "flac":
+        return ["-c:a", "flac"]
     return ["-c:a", "pcm_s16le"]
 
 
@@ -39,11 +43,11 @@ def extract_audio(
     *,
     on_progress: ProgressCallback = _ignore_progress,
 ) -> Result:
-    """Extract the first audio stream from a validated MP4 into an MP3, M4A or WAV file."""
+    """Extract the first audio stream from a validated video into an MP3, M4A, OPUS, FLAC or WAV file."""
     limits = settings or Settings()
     ffmpeg = _find_executable("ffmpeg")
     ffprobe = _find_executable("ffprobe")
-    source_path, display_name, metadata, duration = _validate_video_source(
+    source_path, display_name, metadata, duration, demuxer = _validate_video_source(
         source,
         original_filename,
         limits,
@@ -74,7 +78,7 @@ def extract_audio(
         "-protocol_whitelist",
         "file,pipe",
         "-f",
-        "mov",
+        demuxer,
         "-i",
         str(source_path),
         "-map",

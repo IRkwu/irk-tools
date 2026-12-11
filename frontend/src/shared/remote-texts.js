@@ -1,4 +1,4 @@
-const VIDEO_HINT = 'MP4 · Hasta 75 GiB · Se sube por la red: un video grande puede tardar.';
+const VIDEO_HINT = 'MP4, MOV, MKV, WebM o AVI · Hasta 75 GiB · Se sube por la red: un video grande puede tardar.';
 
 export const REMOTE_HINTS = {
   audio: VIDEO_HINT,
@@ -6,8 +6,8 @@ export const REMOTE_HINTS = {
   compress: VIDEO_HINT,
   speed: VIDEO_HINT,
   speed_audio: 'MP3, WAV, M4A, FLAC, OGG, OPUS o AAC · Hasta 5 GiB · Se sube por la red.',
-  trim_audio: 'MP3, WAV o M4A · Hasta 5 GiB · Se sube por la red.',
-  transcribe: 'MP3, WAV o M4A · Hasta 5 GiB · Se sube por la red.',
+  trim_audio: 'MP3, WAV, M4A, FLAC, OGG, OPUS o AAC · Hasta 5 GiB · Se sube por la red.',
+  transcribe: 'MP3, WAV, M4A, FLAC, OGG, OPUS o AAC · Hasta 5 GiB · Se sube por la red.',
   convert_video: 'MP4, MOV, MKV, WebM o AVI · Hasta 75 GiB · Se sube por la red: un video grande puede tardar.'
 };
 

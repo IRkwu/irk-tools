@@ -4,7 +4,7 @@ import {
 } from './audio-formats.js';
 import { formatChannels } from './media-info.js';
 
-const EMPTY_DETAIL = 'Audio MP3, M4A o WAV · El resultado listo se mostrará en el panel lateral.';
+const EMPTY_DETAIL = 'Audio MP3, M4A, OPUS, FLAC o WAV · El resultado listo se mostrará en el panel lateral.';
 
 function qualityOption(quality, checked, disabled) {
   const label = document.createElement('label');
@@ -21,7 +21,7 @@ function qualityOption(quality, checked, disabled) {
 }
 
 export function createAudioControls({ form, clock, formatBytes }) {
-  const remembered = { mp3: 'vbr', m4a: '192' };
+  const remembered = { mp3: 'vbr', m4a: '192', opus: '96' };
   const group = form.querySelector('#audio-quality-group');
   const qualityBlock = form.querySelector('#audio-quality-block');
   const copyNote = form.querySelector('#audio-copy-note');
@@ -68,11 +68,13 @@ export function createAudioControls({ form, clock, formatBytes }) {
     const format = form.elements.format.value;
     const copying = willCopyAudio(format, details?.audio_codec);
     renderQualities(format, copying);
-    const quality = format === 'wav' ? null : form.elements.quality?.value;
-    qualityBlock.hidden = format === 'wav';
-    wavNote.hidden = format !== 'wav';
-    copyNote.hidden = !copying;
+    const lossless = !audioQualities(format).length;
     const spec = AUDIO_FORMATS.find(item => item.id === format);
+    const quality = lossless ? null : form.elements.quality?.value;
+    qualityBlock.hidden = lossless;
+    wavNote.textContent = spec.note ?? '';
+    wavNote.hidden = !spec.note;
+    copyNote.hidden = !copying;
     const channels = formatChannels(details?.channels);
     const bytes = entry ? estimateAudioBytes(details.duration, format, quality, details) : null;
     form.querySelector('[data-output-badge]').textContent = spec.name;

@@ -19,11 +19,12 @@ from ...core.jobs import (
     safe_output_name,
 )
 from ...shared.ffmpeg import (
+    CONVERT_AUDIO_DEMUXERS,
     _creation_options,
     _find_executable,
     _ignore_progress,
     _run_output,
-    _validate_audio_source,
+    validate_convert_audio_source,
 )
 from .schemas import TranscribeOptions
 
@@ -170,7 +171,7 @@ def _write_outputs(
     )
 
 
-TRANSCRIBE_SUFFIXES = {".mp3", ".wav", ".m4a"}
+TRANSCRIBE_SUFFIXES = set(CONVERT_AUDIO_DEMUXERS)
 
 
 def _convert_to_mp3(
@@ -225,15 +226,15 @@ def transcribe_audio(
     command = launcher_command()
     ffprobe = _find_executable("ffprobe")
     try:
-        source_path, display_name, _metadata, probed_duration, demuxer = _validate_audio_source(
-            source, original_filename, limits, ffprobe
+        source_path, display_name, _metadata, probed_duration, demuxer = validate_convert_audio_source(
+            source, original_filename, limits, ffprobe, limits.max_audio_bytes
         )
     except MissingExecutableError:
         raise
     except ProcessingError as exc:
         raise CodedProcessingError(ERROR_MESSAGES["audio_invalid"], "audio_invalid") from exc
     if Path(str(original_filename).replace("\\", "/")).suffix.casefold() not in TRANSCRIBE_SUFFIXES:
-        raise ProcessingError("Usa un archivo MP3, WAV o M4A.")
+        raise ProcessingError("Usa un archivo MP3, WAV, M4A, FLAC, OGG, OPUS o AAC.")
 
     output_dir = Path(destination).resolve()
     output_dir.mkdir(parents=True, exist_ok=True)

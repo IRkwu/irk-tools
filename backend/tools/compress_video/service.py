@@ -16,6 +16,14 @@ from ...shared.ffmpeg import (
     _validate_video_source,
 )
 from ...shared.media_info import summarize_media
+from ...shared.video_output import (
+    VIDEO_MEDIA_TYPES,
+    audio_encoder_args,
+    container_args,
+    video_encoder_args,
+    video_extension,
+    video_quality_args,
+)
 from .schemas import CompressOptions
 
 QUALITY_CRF = {"high": 20, "medium": 24, "low": 28}
@@ -44,14 +52,11 @@ def video_filters(
     return ",".join(filters)
 
 
-def video_encode_args(info: dict[str, Any], options: CompressOptions) -> list[str]:
+def video_encode_args(info: dict[str, Any], options: CompressOptions, extension: str = "mp4") -> list[str]:
     return [
         "-vf",
         video_filters(info["width"], info["height"], info["fps"], options),
-        "-c:v",
-        "libx264",
-        "-preset",
-        "medium",
+        *video_encoder_args(extension, "medium"),
         "-pix_fmt",
         "yuv420p",
     ]
@@ -104,7 +109,7 @@ def compress_video(
     limits = settings or Settings()
     ffmpeg = _find_executable("ffmpeg")
     ffprobe = _find_executable("ffprobe")
-    source_path, display_name, metadata, duration = _validate_video_source(
+    source_path, display_name, metadata, duration, demuxer = _validate_video_source(
         source,
         original_filename,
         limits,
@@ -120,10 +125,11 @@ def compress_video(
             options.target_mib, duration, AUDIO_KBPS if keep_audio else 0
         )
 
+    extension = video_extension(display_name)
     output_dir = Path(destination).resolve()
     output_dir.mkdir(parents=True, exist_ok=True)
     output_name = safe_output_name(
-        f"{Path(display_name).stem}-comprimido.mp4", "mp4", _used_names(output_dir)
+        f"{Path(display_name).stem}-comprimido.{extension}", extension, _used_names(output_dir)
     )
     output = output_dir / output_name
     source_args = [
@@ -134,33 +140,32 @@ def compress_video(
         "-protocol_whitelist",
         "file,pipe",
         "-f",
-        "mov",
+        demuxer,
         "-i",
         str(source_path),
         "-map",
         "0:v:0",
     ]
-    video_args = video_encode_args(info, options)
+    video_args = video_encode_args(info, options, extension)
     audio_args = (
-        ["-map", "0:a:0", "-c:a", "aac", "-b:a", f"{AUDIO_KBPS}k"]
+        ["-map", "0:a:0", *audio_encoder_args(extension, AUDIO_KBPS)]
         if keep_audio
         else ["-an"]
     )
-    final_args = [*audio_args, "-movflags", "+faststart", str(output)]
+    final_args = [*audio_args, *container_args(extension), str(output)]
     timeout = limits.video_process_timeout_seconds
 
     if bitrate is None:
         args = [
             *source_args,
             *video_args,
-            "-crf",
-            str(QUALITY_CRF[options.quality]),
+            *video_quality_args(extension, QUALITY_CRF[options.quality]),
             *final_args,
         ]
         _run_output(
             ffmpeg, args, timeout, _OPERATION, display_name, output, duration, on_progress
         )
-        return Result(output, output.name, "video/mp4")
+        return Result(output, output.name, VIDEO_MEDIA_TYPES[extension])
 
     prefix = f".{output.stem}-pass"
     rate_args = ["-b:v", str(bitrate), "-passlogfile", str(output_dir / prefix)]
@@ -186,4 +191,4 @@ def compress_video(
         )
     finally:
         _remove_pass_logs(output_dir, prefix)
-    return Result(output, output.name, "video/mp4")
+    return Result(output, output.name, VIDEO_MEDIA_TYPES[extension])

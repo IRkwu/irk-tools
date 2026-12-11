@@ -66,7 +66,6 @@ from .shared.ffmpeg import (
     CONVERT_AUDIO_DEMUXERS,
     CONVERT_VIDEO_DEMUXERS,
     _find_executable,
-    _validate_audio_source,
     probe_media,
     validate_convert_audio_source,
 )
@@ -102,10 +101,9 @@ _CHUNK_SIZE = 1024 * 1024
 _MAX_REQUEST_BYTES = max(MAX_VIDEO_BYTES, MAX_AUDIO_BYTES) + MULTIPART_MARGIN_BYTES
 _CONTENT_LENGTH_RE = re.compile(r"[0-9]+", re.ASCII)
 _IMAGE_EXTENSIONS = {".png", ".jpg", ".jpeg", ".webp"}
-_VIDEO_EXTENSIONS = {".mp4"}
-_AUDIO_EXTENSIONS = {".mp3", ".wav", ".m4a"}
-_TRANSCRIBE_EXTENSIONS = _AUDIO_EXTENSIONS
+_VIDEO_EXTENSIONS = set(CONVERT_VIDEO_DEMUXERS)
 _CONVERT_AUDIO_EXTENSIONS = set(CONVERT_AUDIO_DEMUXERS)
+_TRANSCRIBE_EXTENSIONS = _CONVERT_AUDIO_EXTENSIONS
 _CONVERT_VIDEO_EXTENSIONS = set(CONVERT_VIDEO_DEMUXERS)
 _CONVERT_AUDIO_EXTENSION_ERROR = "Usa archivos MP3, M4A, WAV, FLAC, OGG, OPUS o AAC."
 _CONVERT_VIDEO_EXTENSION_ERROR = "Usa un video MP4, MOV, MKV, WebM o AVI."
@@ -116,18 +114,18 @@ _LOCAL_EXTENSIONS = {
     "compress": _VIDEO_EXTENSIONS,
     "speed": _VIDEO_EXTENSIONS,
     "speed_audio": _CONVERT_AUDIO_EXTENSIONS,
-    "trim_audio": _AUDIO_EXTENSIONS,
+    "trim_audio": _CONVERT_AUDIO_EXTENSIONS,
     "transcribe": _TRANSCRIBE_EXTENSIONS,
     "convert_video": _CONVERT_VIDEO_EXTENSIONS,
 }
 _LOCAL_EXTENSION_ERRORS = {
-    "audio": "Usa un archivo con extensión MP4.",
-    "trim": "Usa un archivo con extensión MP4.",
-    "compress": "Usa un archivo con extensión MP4.",
-    "speed": "Usa un archivo con extensión MP4.",
+    "audio": _CONVERT_VIDEO_EXTENSION_ERROR,
+    "trim": _CONVERT_VIDEO_EXTENSION_ERROR,
+    "compress": _CONVERT_VIDEO_EXTENSION_ERROR,
+    "speed": _CONVERT_VIDEO_EXTENSION_ERROR,
     "speed_audio": _SPEED_AUDIO_EXTENSION_ERROR,
-    "trim_audio": "Usa un archivo MP3, WAV o M4A.",
-    "transcribe": "Usa un archivo MP3, WAV o M4A.",
+    "trim_audio": _SPEED_AUDIO_EXTENSION_ERROR,
+    "transcribe": _SPEED_AUDIO_EXTENSION_ERROR,
     "convert_video": _CONVERT_VIDEO_EXTENSION_ERROR,
 }
 _PREVIEW_MEDIA_TYPES = {
@@ -214,7 +212,7 @@ def _validate_uploads(tool: str, files: list[UploadFile], settings: Settings) ->
                 status_code=422,
                 detail="Selecciona un solo archivo de audio.",
             )
-        allowed_extensions = _AUDIO_EXTENSIONS
+        allowed_extensions = _CONVERT_AUDIO_EXTENSIONS
     elif tool == "transcribe":
         if len(files) != 1:
             raise HTTPException(
@@ -241,7 +239,7 @@ def _validate_uploads(tool: str, files: list[UploadFile], settings: Settings) ->
         if len(files) != 1:
             raise HTTPException(
                 status_code=422,
-                detail="Selecciona un solo archivo MP4.",
+                detail="Selecciona un solo video.",
             )
         allowed_extensions = _VIDEO_EXTENSIONS
 
@@ -249,16 +247,14 @@ def _validate_uploads(tool: str, files: list[UploadFile], settings: Settings) ->
         if _extension(upload.filename) not in allowed_extensions:
             if tool == "images":
                 detail = "Usa archivos PNG, JPEG o WebP."
-            elif tool in ("trim_audio", "transcribe"):
-                detail = "Usa un archivo MP3, WAV o M4A."
-            elif tool == "speed_audio":
+            elif tool in ("speed_audio", "trim_audio", "transcribe"):
                 detail = _SPEED_AUDIO_EXTENSION_ERROR
             elif tool == "convert_audio":
                 detail = _CONVERT_AUDIO_EXTENSION_ERROR
             elif tool == "convert_video":
                 detail = _CONVERT_VIDEO_EXTENSION_ERROR
             else:
-                detail = "Usa un archivo con extensión MP4."
+                detail = _CONVERT_VIDEO_EXTENSION_ERROR
             raise HTTPException(status_code=422, detail=detail)
 
 
@@ -818,14 +814,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         def build() -> list[float]:
             ffprobe = _find_executable("ffprobe")
             ffmpeg = _find_executable("ffmpeg")
-            if tool == "speed_audio":
-                source_path, _name, _metadata, duration, demuxer = validate_convert_audio_source(
-                    source, source.name, limits, ffprobe, limits.max_audio_bytes
-                )
-            else:
-                source_path, _name, _metadata, duration, demuxer = _validate_audio_source(
-                    source, source.name, limits, ffprobe
-                )
+            source_path, _name, _metadata, duration, demuxer = validate_convert_audio_source(
+                source, source.name, limits, ffprobe, limits.max_audio_bytes
+            )
             return runner.peaks(
                 ffmpeg,
                 source_path,

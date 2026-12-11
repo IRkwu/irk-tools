@@ -8,12 +8,13 @@ import { collectImageOptions, formatBytes, updateImageOptionVisibility, validate
 import { collectAudioOptions, collectTrimOptions, MAX_MEDIA_BYTES, MAX_VIDEO_BYTES } from './features/media/media.js';
 import { createTrimEditor } from './features/media/trim-editor.js';
 import { createMediaPlayer } from './features/media/media-player.js';
-import { estimateMp3Bytes, estimateTrimVideoBytes, trimAudioOutputDetail, videoOutputDetail } from './features/media/media-info.js';
+import { estimateTrimVideoBytes, trimAudioOutputDetail, videoOutputDetail } from './features/media/media-info.js';
 import { createAudioControls } from './features/media/audio-controls.js';
 import { createCompressControls } from './features/media/compress-controls.js';
 import { collectCompressOptions } from './features/media/compress-options.js';
 import { createSpeedControls } from './features/media/speed-controls.js';
-import { AUDIO_EXTENSION_MESSAGE, audioExtension, collectSpeedAudioOptions, collectSpeedOptions } from './features/media/speed-options.js';
+import { AUDIO_EXTENSION_MESSAGE, audioExtension, audioFormatLabel, collectSpeedAudioOptions, collectSpeedOptions, estimateTrimAudioBytes } from './features/media/speed-options.js';
+import { videoFormatName } from './features/media/video-output.js';
 import { SPEED_KIND_TOOLS, SPEED_TOOLS, readSpeedKind, speedKindOfTool, writeSpeedKind } from './features/media/speed-kind.js';
 import { createSpeedAudioPlayer } from './features/media/speed-audio-player.js';
 import { clock } from './shared/time.js';
@@ -66,7 +67,7 @@ const TOOL_INFO = {
   audio: {
     label: 'Extraer audio',
     heading: 'Extraer el audio de un video',
-    intro: 'Guarda el audio de un MP4 como MP3, M4A o WAV.',
+    intro: 'Guarda el audio de un video como MP3, M4A, OPUS, FLAC o WAV.',
     action: 'Extraer audio',
     progressLabel: 'Extrayendo audio',
     format: options => (options.format ?? 'mp3').toUpperCase()
@@ -74,18 +75,18 @@ const TOOL_INFO = {
   trim: {
     label: 'Recortar video',
     heading: 'Recortar video',
-    intro: 'Marca un tramo para conservarlo o eliminarlo y guarda un MP4.',
+    intro: 'Marca un tramo para conservarlo o eliminarlo y guarda el video en su mismo formato.',
     action: 'Recortar video',
     progressLabel: 'Recortando video',
-    format: () => 'MP4'
+    format: (_options, files) => videoFormatName(files?.[0]?.file.name)
   },
   compress: {
     label: 'Comprimir video',
     heading: 'Comprimir video',
-    intro: 'Reduce el peso de un MP4 eligiendo una calidad o un tamaño objetivo.',
+    intro: 'Reduce el peso de un video eligiendo una calidad o un tamaño objetivo.',
     action: 'Comprimir video',
     progressLabel: 'Comprimiendo video',
-    format: () => 'MP4'
+    format: (_options, files) => videoFormatName(files?.[0]?.file.name)
   },
   speed: {
     label: 'Cambiar velocidad',
@@ -93,7 +94,7 @@ const TOOL_INFO = {
     intro: 'Acelera o ralentiza un video y elige qué pasa con su audio.',
     action: 'Cambiar velocidad',
     progressLabel: 'Cambiando velocidad',
-    format: () => 'MP4'
+    format: (_options, files) => videoFormatName(files?.[0]?.file.name)
   },
   speed_audio: {
     label: 'Cambiar velocidad',
@@ -106,15 +107,15 @@ const TOOL_INFO = {
   trim_audio: {
     label: 'Recortar audio',
     heading: 'Recortar audio',
-    intro: 'Marca un tramo para conservarlo o eliminarlo y guarda un MP3.',
-    action: 'Recortar audio MP3',
+    intro: 'Marca un tramo para conservarlo o eliminarlo y guarda el audio en su mismo formato.',
+    action: 'Recortar audio',
     progressLabel: 'Recortando audio',
-    format: () => 'MP3'
+    format: (_options, files) => files?.[0] ? (audioExtension(files[0].file.name) ?? 'audio').toUpperCase() : 'Audio'
   },
   transcribe: {
     label: 'Transcribir audio',
     heading: 'Transcribir audio',
-    intro: 'Convierte un audio MP3, WAV o M4A en texto con Whisper, sin salir de este equipo.',
+    intro: 'Convierte un audio en texto con Whisper, sin salir de este equipo.',
     action: 'Transcribir audio',
     format: () => 'TXT'
   }
@@ -224,8 +225,8 @@ const playerPreviews = new Map([['audio', audioPreview], ['compress', compressPr
 const previewControllers = new Map([...mediaControllers, ...playerPreviews]);
 const infoRequests = new Map();
 const EMPTY_OUTPUT_DETAIL = {
-  trim: 'H.264/AAC · Recodificación del resultado.',
-  trim_audio: 'Audio MP3 VBR · Recodificación del resultado.'
+  trim: 'Mismo formato que el original · Recodificación del resultado.',
+  trim_audio: 'Mismo formato que el original · Recodificación del resultado.'
 };
 const globalStatus = document.querySelector('#global-status');
 const jobProgress = createJobProgress(document.querySelector('#job-progress'));
@@ -384,9 +385,7 @@ function renderFileList(tool) {
     item.className = 'file-item';
     const thumb = document.createElement('span');
     thumb.className = 'file-thumb';
-    thumb.textContent = tool === 'trim_audio' || tool === 'transcribe' || tool === 'speed_audio' || tool === 'convert_video'
-      ? entry.file.name.split('.').pop().toUpperCase()
-      : 'MP4';
+    thumb.textContent = entry.file.name.split('.').pop().toUpperCase();
     thumb.setAttribute('aria-hidden', 'true');
     const copy = document.createElement('span');
     copy.className = 'file-copy';
@@ -504,15 +503,15 @@ function renderGenericSummary() {
     const resumed = state.activeJob.resumed;
     name.textContent = resumed ? 'Trabajo en curso' : selected.length === 1 ? selected[0].file.name : `${selected.length} ${noun}`;
     meta.textContent = 'Procesando en este equipo.';
-    format.textContent = resumed ? '—' : TOOL_INFO[tool].format(toolState.options);
+    format.textContent = resumed ? '—' : TOOL_INFO[tool].format(toolState.options, toolState.files);
     detailLabel.textContent = 'Estado';
     detail.textContent = 'En procesamiento';
     note.textContent = 'Puedes cambiar de herramienta; el resultado se guardará aquí.';
   } else if (selected.length) {
-    badge.textContent = toolState.options.format === 'same' ? sameBadge(selected.map(entry => entry.file.name)) : TOOL_INFO[tool].format(toolState.options);
+    badge.textContent = toolState.options.format === 'same' ? sameBadge(selected.map(entry => entry.file.name)) : TOOL_INFO[tool].format(toolState.options, toolState.files);
     name.textContent = selected.length === 1 ? selected[0].file.name : `${selected.length} ${noun} ${noun === 'audios' ? 'seleccionados' : 'seleccionadas'}`;
     meta.textContent = selected.length === 1 ? entryMeta(selected[0]) : `${selected.length} archivos · ${formatBytes(selected.reduce((sum, entry) => sum + entry.file.size, 0))}`;
-    format.textContent = TOOL_INFO[tool].format(toolState.options);
+    format.textContent = TOOL_INFO[tool].format(toolState.options, toolState.files);
     detailLabel.textContent = 'Estado';
     detail.textContent = toolState.error ? 'Revisa los datos' : 'Listo para procesar';
     note.textContent = 'El archivo original se mantiene intacto.';
@@ -573,10 +572,13 @@ function renderMediaDetails(tool) {
   const output = entry ? mediaControllers.get(tool).editor.outputSeconds() : 0;
   const size = tool === 'trim'
     ? estimateTrimVideoBytes(entry?.file.size, details.duration, output)
-    : estimateMp3Bytes(output, 'vbr');
+    : estimateTrimAudioBytes(entry?.file.name, entry?.file.size, details.duration, output);
   form.querySelector('[data-trim-size]').textContent = estimateLabel(entry ? size : null);
+  form.querySelector('[data-output-badge]').textContent = tool === 'trim'
+    ? (entry ? videoFormatName(entry.file.name) : 'Video')
+    : (entry ? (audioExtension(entry.file.name) ?? 'audio').toUpperCase() : 'Audio');
   if (!entry) detail.textContent = EMPTY_OUTPUT_DETAIL[tool];
-  else detail.textContent = tool === 'trim' ? videoOutputDetail(details) : trimAudioOutputDetail(details);
+  else detail.textContent = tool === 'trim' ? videoOutputDetail(details, entry.file.name) : trimAudioOutputDetail(details, audioFormatLabel(entry.file.name));
 }
 
 function renderCompressProblem() {
@@ -766,20 +768,11 @@ function showLibrary(target = null) {
 }
 
 function validateMediaFile(tool, file) {
-  if (tool === 'speed_audio') {
+  if (tool === 'speed_audio' || tool === 'trim_audio' || tool === 'transcribe') {
     if (!audioExtension(file.name)) return AUDIO_EXTENSION_MESSAGE;
     return file.size > MAX_MEDIA_BYTES ? 'El archivo supera el límite de 5 GiB.' : '';
   }
-  if (tool === 'convert_video') return validateVideoFile(file, MAX_VIDEO_BYTES);
-  const name = file.name.toLowerCase();
-  if ((tool === 'trim_audio' || tool === 'transcribe') && !/\.(mp3|wav|m4a)$/.test(name)) {
-    return 'Usa un archivo MP3, WAV o M4A.';
-  }
-  if (tool === 'transcribe') return file.size > MAX_MEDIA_BYTES ? 'El archivo supera el límite de 5 GiB.' : '';
-  if (tool !== 'trim_audio' && !name.endsWith('.mp4')) return 'Usa un archivo con extensión MP4.';
-  if (tool !== 'trim_audio') return file.size > MAX_VIDEO_BYTES ? 'El archivo supera el límite de 75 GiB.' : '';
-  if (file.size > MAX_MEDIA_BYTES) return 'El archivo supera el límite de 5 GiB.';
-  return '';
+  return validateVideoFile(file, MAX_VIDEO_BYTES);
 }
 
 function resetMedia(tool, sourceUrl = null) {
@@ -831,7 +824,7 @@ function addFiles(tool, fileList) {
   } else {
     const file = files.at(-1);
     const error = validateMediaFile(tool, file);
-    if (files.length > 1) errors.push(tool === 'trim_audio' || tool === 'transcribe' || tool === 'speed_audio' ? 'Selecciona un solo archivo de audio.' : tool === 'convert_video' ? 'Selecciona un solo video.' : 'Selecciona un solo archivo MP4.');
+    if (files.length > 1) errors.push(tool === 'trim_audio' || tool === 'transcribe' || tool === 'speed_audio' ? 'Selecciona un solo archivo de audio.' : 'Selecciona un solo video.');
     if (!error && files.length === 1) accepted = [file];
     else if (error) errors.push(error);
     if (accepted.length) {

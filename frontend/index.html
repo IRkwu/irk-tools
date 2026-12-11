@@ -305,11 +305,11 @@
                   <div class="drop-area compact-drop trim-drop" data-drop-zone="audio">
                     <div class="trim-empty">
                       <span class="upload-icon" aria-hidden="true"><svg class="icon" viewBox="0 0 24 24"><path d="M12 16V4m-5 5 5-5 5 5M4 16v4h16v-4"/></svg></span>
-                      <strong data-drop-title data-off-text="Selecciona un video">Arrastra un video aquí</strong><p>MP4 · Un archivo por conversión</p>
+                      <strong data-drop-title data-off-text="Selecciona un video">Arrastra un video aquí</strong><p>MP4, MOV, MKV, WebM o AVI · Un archivo por conversión</p>
                       <p class="drop-off-note" data-drop-off-note hidden></p>
                       <button class="choose-button" type="button" data-choose="audio">Seleccionar archivo</button>
                     </div>
-                    <input class="visually-hidden file-input" id="audio-file" type="file" accept=".mp4,video/mp4" tabindex="-1" aria-label="Seleccionar un video MP4 para extraer audio" aria-describedby="audio-file-hint audio-error">
+                    <input class="visually-hidden file-input" id="audio-file" type="file" accept=".mp4,.m4v,.mov,.mkv,.webm,.avi" tabindex="-1" aria-label="Seleccionar un video para extraer audio" aria-describedby="audio-file-hint audio-error">
                     <div class="trim-file-row">
                       <ul class="file-list single-file-list" id="audio-list" aria-label="Video seleccionado"></ul>
                       <button class="text-button trim-replace" type="button" data-choose="audio">Cambiar</button>
@@ -334,7 +334,7 @@
                       </div>
                     </div>
                   </div>
-                  <p class="field-hint" id="audio-file-hint">MP4 · Hasta 75 GiB por archivo.</p>
+                  <p class="field-hint" id="audio-file-hint">MP4, MOV, MKV, WebM o AVI · Hasta 75 GiB por archivo.</p>
                 </div>
                 <div class="workflow-column options-column">
                   <h2 class="step-heading"><span class="step-number">2</span><span>Configura el audio</span></h2>
@@ -350,7 +350,7 @@
                     <p class="copy-note" id="audio-copy-note" role="status" hidden><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg><span><strong>El audio ya es AAC.</strong> Se copiará sin recodificar: más rápido y sin pérdida.</span></p>
                   </div>
                   <p class="field-hint audio-note" id="audio-wav-note" hidden>WAV guarda el audio sin compresión (16 bits). No hay calidad que elegir.</p>
-                  <div class="choice-card empty-state"><span class="format-badge" data-output-badge>MP3</span><div><h3 data-output-name>Archivo de salida</h3><p data-output-detail>Audio MP3, M4A o WAV · El resultado listo se mostrará en el panel lateral.</p></div></div>
+                  <div class="choice-card empty-state"><span class="format-badge" data-output-badge>MP3</span><div><h3 data-output-name>Archivo de salida</h3><p data-output-detail>Audio MP3, M4A, OPUS, FLAC o WAV · El resultado listo se mostrará en el panel lateral.</p></div></div>
                   <div class="media-stats"><div class="media-stat"><small>Duración</small><b data-stat-duration>—</b></div><div class="media-stat is-accent"><small>Tamaño estimado</small><b data-stat-size>—</b></div><div class="media-stat" data-stat-channels-box><small>Canales</small><b data-stat-channels>—</b></div></div>
                 </div>
               </div>
@@ -364,11 +364,11 @@
                   <div class="drop-area compact-drop trim-drop" data-drop-zone="trim">
                     <div class="trim-empty">
                       <span class="upload-icon" aria-hidden="true"><svg class="icon" viewBox="0 0 24 24"><path d="M12 16V4m-5 5 5-5 5 5M4 16v4h16v-4"/></svg></span>
-                      <strong data-drop-title data-off-text="Selecciona un video MP4">Selecciona un video MP4</strong><p>MP4 · Un archivo por recorte</p>
+                      <strong data-drop-title data-off-text="Selecciona un video">Selecciona un video</strong><p>MP4, MOV, MKV, WebM o AVI · Un archivo por recorte</p>
                       <p class="drop-off-note" data-drop-off-note hidden></p>
                       <button class="choose-button" type="button" data-choose="trim">Seleccionar archivo</button>
                     </div>
-                    <input class="visually-hidden file-input" id="trim-file" type="file" accept=".mp4,video/mp4" tabindex="-1" aria-label="Seleccionar un video MP4 para recortar" aria-describedby="trim-file-hint trim-error">
+                    <input class="visually-hidden file-input" id="trim-file" type="file" accept=".mp4,.m4v,.mov,.mkv,.webm,.avi" tabindex="-1" aria-label="Seleccionar un video para recortar" aria-describedby="trim-file-hint trim-error">
                     <div class="trim-file-row">
                       <ul class="file-list single-file-list" id="trim-list" aria-label="Video seleccionado"></ul>
                       <button class="text-button trim-replace" type="button" data-choose="trim">Cambiar</button>
@@ -406,7 +406,7 @@
                       </div>
                     </div>
                   </div>
-                  <p class="field-hint" id="trim-file-hint">MP4 · Hasta 75 GiB por archivo. La vista previa puede no estar disponible para algunos archivos; puedes escribir los tiempos manualmente.</p>
+                  <p class="field-hint" id="trim-file-hint">MP4, MOV, MKV, WebM o AVI · Hasta 75 GiB por archivo. La vista previa puede no estar disponible para algunos archivos; puedes escribir los tiempos manualmente.</p>
                 </div>
                 <div class="workflow-column options-column">
                   <h2 class="step-heading"><span class="step-number">2</span><span>Define el fragmento</span></h2>
@@ -416,12 +416,12 @@
                     <div class="field-group"><label for="trim-start">Inicio</label><input id="trim-start" name="start" type="text" value="00:00:00.000" inputmode="numeric" maxlength="12" spellcheck="false" autocomplete="off" aria-describedby="time-hint trim-error"></div>
                     <div class="field-group"><label for="trim-end">Final</label><input id="trim-end" name="end" type="text" value="00:00:00.000" inputmode="numeric" maxlength="12" spellcheck="false" autocomplete="off" aria-describedby="time-hint trim-error"></div>
                   </div>
-                  <p class="field-hint" id="time-hint">Horas:minutos:segundos.milésimas. Usa ↑ y ↓ para ajustar cada parte. La salida será MP4 H.264/AAC recodificado.</p>
+                  <p class="field-hint" id="time-hint">Horas:minutos:segundos.milésimas. Usa ↑ y ↓ para ajustar cada parte. La salida se recodifica en el mismo formato que el original.</p>
                   <div class="media-stats trim-stats"><div class="media-stat"><small>Selección</small><b data-trim-selection>—</b></div><div class="media-stat"><small>Duración salida</small><b data-trim-output>—</b></div><div class="media-stat is-accent"><small>Tamaño estimado</small><b data-trim-size>—</b></div></div>
                   <p class="field-hint media-estimate-note">Estimación aproximada: el archivo se recodifica, el tamaño final puede variar.</p>
                   <p class="field-hint preview-warning" data-trim-warning role="status" hidden>La selección cubre todo el archivo. Deja al menos medio segundo.</p>
                   <button class="secondary-button trim-preview-button" type="button" id="play-selection" data-play-selection disabled>Reproducir selección</button>
-                  <div class="choice-card empty-state"><span class="format-badge">MP4</span><div><h3>Formato de salida</h3><p data-output-detail>H.264/AAC · Recodificación del resultado.</p></div></div>
+                  <div class="choice-card empty-state"><span class="format-badge" data-output-badge>Video</span><div><h3>Formato de salida</h3><p data-output-detail>Mismo formato que el original · Recodificación del resultado.</p></div></div>
                 </div>
               </div>
               <div class="form-bottom"><span>El archivo original se mantiene intacto.</span><p class="form-feedback" id="trim-error" role="status" aria-live="polite"></p><button class="primary-button" type="submit" disabled>Recortar video</button></div>
@@ -434,11 +434,11 @@
                   <div class="drop-area compact-drop trim-drop" data-drop-zone="compress">
                     <div class="trim-empty">
                       <span class="upload-icon" aria-hidden="true"><svg class="icon" viewBox="0 0 24 24"><path d="M12 16V4m-5 5 5-5 5 5M4 16v4h16v-4"/></svg></span>
-                      <strong data-drop-title data-off-text="Selecciona un video">Arrastra un video aquí</strong><p>MP4 · Un archivo por compresión</p>
+                      <strong data-drop-title data-off-text="Selecciona un video">Arrastra un video aquí</strong><p>MP4, MOV, MKV, WebM o AVI · Un archivo por compresión</p>
                       <p class="drop-off-note" data-drop-off-note hidden></p>
                       <button class="choose-button" type="button" data-choose="compress">Seleccionar archivo</button>
                     </div>
-                    <input class="visually-hidden file-input" id="compress-file" type="file" accept=".mp4,video/mp4" tabindex="-1" aria-label="Seleccionar un video MP4 para comprimir" aria-describedby="compress-file-hint compress-error">
+                    <input class="visually-hidden file-input" id="compress-file" type="file" accept=".mp4,.m4v,.mov,.mkv,.webm,.avi" tabindex="-1" aria-label="Seleccionar un video para comprimir" aria-describedby="compress-file-hint compress-error">
                     <div class="trim-file-row">
                       <ul class="file-list single-file-list" id="compress-list" aria-label="Video seleccionado"></ul>
                       <button class="text-button trim-replace" type="button" data-choose="compress">Cambiar</button>
@@ -463,7 +463,7 @@
                       </div>
                     </div>
                   </div>
-                  <p class="field-hint" id="compress-file-hint">MP4 · Hasta 75 GiB por archivo.</p>
+                  <p class="field-hint" id="compress-file-hint">MP4, MOV, MKV, WebM o AVI · Hasta 75 GiB por archivo.</p>
                 </div>
                 <div class="workflow-column options-column">
                   <h2 class="step-heading"><span class="step-number">2</span><span>Configura la compresión</span></h2>
@@ -504,7 +504,7 @@
                     <span class="switch-copy"><strong>Quitar audio</strong><small id="compress-audio-detail">Conserva el audio en AAC 128 kbps</small></span>
                     <input class="switch-input" name="remove_audio" type="checkbox" role="switch" aria-describedby="compress-audio-detail compress-error">
                   </label>
-                  <div class="choice-card empty-state"><span class="format-badge">MP4</span><div><h3 data-output-name>Archivo de salida</h3><p data-output-detail>Video MP4 H.264/AAC · El resultado listo se mostrará en el panel lateral.</p></div></div>
+                  <div class="choice-card empty-state"><span class="format-badge" data-output-badge>Video</span><div><h3 data-output-name>Archivo de salida</h3><p data-output-detail>Mismo formato que el original · El resultado listo se mostrará en el panel lateral.</p></div></div>
                   <div class="media-stats trim-stats"><div class="media-stat"><small>Duración</small><b data-stat-duration>—</b></div><div class="media-stat"><small>Tamaño original</small><b data-stat-original>—</b></div><div class="media-stat is-accent"><small>Tamaño estimado</small><b data-stat-size>—</b></div></div>
                   <p class="field-hint media-estimate-note" data-compress-estimate-note></p>
                 </div>
@@ -522,11 +522,11 @@
                   <div class="drop-area compact-drop trim-drop" data-drop-zone="speed">
                     <div class="trim-empty">
                       <span class="upload-icon" aria-hidden="true"><svg class="icon" viewBox="0 0 24 24"><path d="M12 16V4m-5 5 5-5 5 5M4 16v4h16v-4"/></svg></span>
-                      <strong data-drop-title data-off-text="Selecciona un video">Arrastra un video aquí</strong><p>MP4 · Un archivo a la vez</p>
+                      <strong data-drop-title data-off-text="Selecciona un video">Arrastra un video aquí</strong><p>MP4, MOV, MKV, WebM o AVI · Un archivo a la vez</p>
                       <p class="drop-off-note" data-drop-off-note hidden></p>
                       <button class="choose-button" type="button" data-choose="speed">Seleccionar archivo</button>
                     </div>
-                    <input class="visually-hidden file-input" id="speed-file" type="file" accept=".mp4,video/mp4" tabindex="-1" aria-label="Seleccionar un video MP4 para cambiar su velocidad" aria-describedby="speed-file-hint speed-error">
+                    <input class="visually-hidden file-input" id="speed-file" type="file" accept=".mp4,.m4v,.mov,.mkv,.webm,.avi" tabindex="-1" aria-label="Seleccionar un video para cambiar su velocidad" aria-describedby="speed-file-hint speed-error">
                     <div class="trim-file-row">
                       <ul class="file-list single-file-list" id="speed-list" aria-label="Video seleccionado"></ul>
                       <button class="text-button trim-replace" type="button" data-choose="speed">Cambiar</button>
@@ -553,7 +553,7 @@
                       <p class="field-hint" data-speed-preview-hint hidden></p>
                     </div>
                   </div>
-                  <p class="field-hint" id="speed-file-hint">MP4 · Hasta 75 GiB por archivo.</p>
+                  <p class="field-hint" id="speed-file-hint">MP4, MOV, MKV, WebM o AVI · Hasta 75 GiB por archivo.</p>
                 </div>
                 <div class="workflow-column options-column">
                   <h2 class="step-heading"><span class="step-number">2</span><span>Configura la velocidad</span></h2>
@@ -581,7 +581,7 @@
                     </div>
                     <p class="field-hint audio-note" data-speed-audio-note hidden></p>
                   </div>
-                  <div class="choice-card empty-state"><span class="format-badge">MP4</span><div><h3 data-output-name>Archivo de salida</h3><p data-output-detail>Video MP4 H.264/AAC · El resultado listo se mostrará en el panel lateral.</p></div></div>
+                  <div class="choice-card empty-state"><span class="format-badge" data-output-badge>Video</span><div><h3 data-output-name>Archivo de salida</h3><p data-output-detail>Mismo formato que el original · El resultado listo se mostrará en el panel lateral.</p></div></div>
                   <div class="media-stats trim-stats"><div class="media-stat"><small>Duración original</small><b data-stat-duration>—</b></div><div class="media-stat is-accent"><small>Nueva duración</small><b data-stat-new>—</b></div><div class="media-stat"><small>Tamaño estimado</small><b data-stat-size>—</b></div></div>
                   <p class="field-hint media-estimate-note">Se recodifica el video: tarda más o menos lo mismo que comprimirlo.</p>
                 </div>
@@ -671,11 +671,11 @@
                   <div class="drop-area compact-drop trim-drop" data-drop-zone="trim_audio">
                     <div class="trim-empty">
                       <span class="upload-icon" aria-hidden="true"><svg class="icon" viewBox="0 0 24 24"><path d="M12 16V4m-5 5 5-5 5 5M4 16v4h16v-4"/></svg></span>
-                      <strong data-drop-title data-off-text="Selecciona un archivo de audio">Selecciona un archivo de audio</strong><p>MP3, WAV o M4A · Un archivo por recorte</p>
+                      <strong data-drop-title data-off-text="Selecciona un archivo de audio">Selecciona un archivo de audio</strong><p>MP3, WAV, M4A, FLAC, OGG, OPUS o AAC · Un archivo por recorte</p>
                       <p class="drop-off-note" data-drop-off-note hidden></p>
                       <button class="choose-button" type="button" data-choose="trim_audio">Seleccionar archivo</button>
                     </div>
-                    <input class="visually-hidden file-input" id="trim-audio-file" type="file" accept=".mp3,.wav,.m4a,audio/mpeg,audio/wav,audio/mp4" tabindex="-1" aria-label="Seleccionar un archivo MP3, WAV o M4A para recortar" aria-describedby="trim-audio-file-hint trim-audio-error">
+                    <input class="visually-hidden file-input" id="trim-audio-file" type="file" accept=".mp3,.wav,.m4a,.flac,.ogg,.opus,.aac,audio/*" tabindex="-1" aria-label="Seleccionar un audio para recortar" aria-describedby="trim-audio-file-hint trim-audio-error">
                     <div class="trim-file-row">
                       <ul class="file-list single-file-list" id="trim_audio-list" aria-label="Archivo de audio seleccionado"></ul>
                       <button class="text-button trim-replace" type="button" data-choose="trim_audio">Cambiar</button>
@@ -706,7 +706,7 @@
                       </div>
                     </div>
                   </div>
-                  <p class="field-hint" id="trim-audio-file-hint">MP3, WAV o M4A · Hasta 5 GiB por archivo. Puedes escribir los tiempos si la vista previa no está disponible.</p>
+                  <p class="field-hint" id="trim-audio-file-hint">MP3, WAV, M4A, FLAC, OGG, OPUS o AAC · Hasta 5 GiB por archivo. Puedes escribir los tiempos si la vista previa no está disponible.</p>
                 </div>
                 <div class="workflow-column options-column">
                   <h2 class="step-heading"><span class="step-number">2</span><span>Define el fragmento</span></h2>
@@ -716,15 +716,15 @@
                     <div class="field-group"><label for="trim-audio-start">Inicio</label><input id="trim-audio-start" name="start" type="text" value="00:00:00.000" inputmode="numeric" maxlength="12" spellcheck="false" autocomplete="off" aria-describedby="trim-audio-time-hint trim-audio-error"></div>
                     <div class="field-group"><label for="trim-audio-end">Final</label><input id="trim-audio-end" name="end" type="text" value="00:00:00.000" inputmode="numeric" maxlength="12" spellcheck="false" autocomplete="off" aria-describedby="trim-audio-time-hint trim-audio-error"></div>
                   </div>
-                  <p class="field-hint" id="trim-audio-time-hint">Horas:minutos:segundos.milésimas. Usa ↑ y ↓ para ajustar cada parte. La salida será audio MP3 VBR.</p>
+                  <p class="field-hint" id="trim-audio-time-hint">Horas:minutos:segundos.milésimas. Usa ↑ y ↓ para ajustar cada parte. La salida se recodifica en el mismo formato que el original.</p>
                   <div class="media-stats trim-stats"><div class="media-stat"><small>Selección</small><b data-trim-selection>—</b></div><div class="media-stat"><small>Duración salida</small><b data-trim-output>—</b></div><div class="media-stat is-accent"><small>Tamaño estimado</small><b data-trim-size>—</b></div></div>
                   <p class="field-hint media-estimate-note">Estimación aproximada: el archivo se recodifica, el tamaño final puede variar.</p>
                   <p class="field-hint preview-warning" data-trim-warning role="status" hidden>La selección cubre todo el archivo. Deja al menos medio segundo.</p>
                   <button class="secondary-button trim-preview-button" type="button" data-play-selection disabled>Reproducir selección</button>
-                  <div class="choice-card empty-state"><span class="format-badge">MP3</span><div><h3>Formato de salida</h3><p data-output-detail>Audio MP3 VBR · Recodificación del resultado.</p></div></div>
+                  <div class="choice-card empty-state"><span class="format-badge" data-output-badge>Audio</span><div><h3>Formato de salida</h3><p data-output-detail>Mismo formato que el original · Recodificación del resultado.</p></div></div>
                 </div>
               </div>
-              <div class="form-bottom"><span>El archivo original se mantiene intacto.</span><p class="form-feedback" id="trim-audio-error" role="status" aria-live="polite"></p><button class="primary-button" type="submit" disabled>Recortar audio MP3</button></div>
+              <div class="form-bottom"><span>El archivo original se mantiene intacto.</span><p class="form-feedback" id="trim-audio-error" role="status" aria-live="polite"></p><button class="primary-button" type="submit" disabled>Recortar audio</button></div>
             </form>
 
             <form class="tool-form is-hidden" data-tool-form="transcribe" novalidate>
@@ -734,11 +734,11 @@
                   <div class="drop-area compact-drop trim-drop transcribe-drop" data-drop-zone="transcribe">
                     <div class="trim-empty">
                       <span class="upload-icon" aria-hidden="true"><svg class="icon" viewBox="0 0 24 24"><path d="M12 16V4m-5 5 5-5 5 5M4 16v4h16v-4"/></svg></span>
-                      <strong data-drop-title data-off-text="Selecciona un archivo de audio">Arrastra un audio aquí</strong><p>MP3, WAV o M4A · Un archivo por transcripción</p>
+                      <strong data-drop-title data-off-text="Selecciona un archivo de audio">Arrastra un audio aquí</strong><p>MP3, WAV, M4A, FLAC, OGG, OPUS o AAC · Un archivo por transcripción</p>
                       <p class="drop-off-note" data-drop-off-note hidden></p>
                       <button class="choose-button" type="button" data-choose="transcribe">Seleccionar archivo</button>
                     </div>
-                    <input class="visually-hidden file-input" id="transcribe-file" type="file" accept=".mp3,.wav,.m4a,audio/mpeg,audio/wav,audio/mp4" tabindex="-1" aria-label="Seleccionar un archivo MP3, WAV o M4A para transcribir" aria-describedby="transcribe-file-hint transcribe-error">
+                    <input class="visually-hidden file-input" id="transcribe-file" type="file" accept=".mp3,.wav,.m4a,.flac,.ogg,.opus,.aac,audio/*" tabindex="-1" aria-label="Seleccionar un audio para transcribir" aria-describedby="transcribe-file-hint transcribe-error">
                     <div class="trim-file-row">
                       <ul class="file-list single-file-list" id="transcribe-list" aria-label="Audio seleccionado"></ul>
                       <button class="text-button trim-replace" type="button" data-choose="transcribe">Cambiar</button>
@@ -761,7 +761,7 @@
                       </div>
                     </div>
                   </div>
-                  <p class="field-hint" id="transcribe-file-hint">MP3, WAV o M4A · Hasta 5 GiB por archivo.</p>
+                  <p class="field-hint" id="transcribe-file-hint">MP3, WAV, M4A, FLAC, OGG, OPUS o AAC · Hasta 5 GiB por archivo.</p>
                 </div>
                 <div class="workflow-column options-column">
                   <h2 class="step-heading"><span class="step-number">2</span><span>Configura la transcripción</span></h2>

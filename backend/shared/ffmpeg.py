@@ -20,7 +20,6 @@ from ..core.jobs import (
 )
 
 
-_AUDIO_DEMUXERS = {".mp3": "mp3", ".wav": "wav", ".m4a": "mov"}
 CONVERT_AUDIO_DEMUXERS = {
     ".mp3": "mp3",
     ".wav": "wav",
@@ -59,10 +58,6 @@ def _find_executable(name: str) -> str:
         label = "FFmpeg" if name == "ffmpeg" else "FFprobe"
         raise MissingExecutableError(f"No se encontró {label} en PATH.")
     return executable
-
-
-def _safe_source_name(original_filename: str | Path) -> str:
-    return safe_output_name(original_filename, "mp4", set())
 
 
 def _run_probe(
@@ -160,94 +155,22 @@ def _validate_video_source(
     original_filename: str | Path,
     settings: Settings,
     ffprobe: str,
-) -> tuple[Path, str, dict[str, Any], float]:
-    display_name = _safe_source_name(original_filename)
-    original_path = str(original_filename).replace("\\", "/")
-    if Path(original_path).suffix.casefold() != ".mp4":
-        raise ProcessingError(f"El archivo {display_name} debe tener extensión MP4.")
-
-    source_path = Path(source).resolve()
-    if not source_path.is_file():
-        raise ProcessingError(f"No se encontró el archivo {display_name}.")
-    try:
-        source_size = source_path.stat().st_size
-    except OSError as exc:
-        raise ProcessingError(f"No se pudo leer el archivo {display_name}.") from exc
-    if source_size > settings.max_video_bytes:
-        raise ProcessingError(f"El archivo {display_name} supera el límite permitido.")
-
-    try:
-        metadata = _run_probe(
-            source_path,
-            ffprobe,
-            settings.process_timeout_seconds,
-            "mov",
-        )
-        duration = _media_duration(metadata)
-    except MissingExecutableError:
-        raise
-    except ProcessingError as exc:
-        raise ProcessingError(f"No se pudo analizar {display_name}: {exc}") from exc
-
-    format_info = metadata.get("format")
-    format_name = (
-        format_info.get("format_name") if isinstance(format_info, dict) else None
-    )
-    formats = set(format_name.split(",")) if isinstance(format_name, str) else set()
-    if not formats.intersection({"mov", "mp4"}):
-        raise ProcessingError(f"El archivo {display_name} no usa un contenedor MP4 válido.")
-    streams = metadata.get("streams")
-    if not isinstance(streams, list) or not any(
-        isinstance(stream, dict) and stream.get("codec_type") == "video"
-        for stream in streams
-    ):
-        raise ProcessingError(f"El archivo {display_name} no contiene una pista de video.")
-    return source_path, display_name, metadata, duration
-
-
-def _validate_audio_source(
-    source: str | Path,
-    original_filename: str | Path,
-    settings: Settings,
-    ffprobe: str,
 ) -> tuple[Path, str, dict[str, Any], float, str]:
-    display_name = safe_output_name(original_filename, "mp3", set())
-    original_path = str(original_filename).replace("\\", "/")
-    demuxer = _AUDIO_DEMUXERS.get(Path(original_path).suffix.casefold())
+    suffix = _source_suffix(original_filename)
+    demuxer = CONVERT_VIDEO_DEMUXERS.get(suffix)
+    display_name = safe_output_name(original_filename, suffix[1:] if demuxer else "video", set())
     if demuxer is None:
-        raise ProcessingError(
-            f"El archivo {display_name} debe tener extensión MP3, WAV o M4A."
-        )
-
-    source_path = Path(source).resolve()
-    if not source_path.is_file():
-        raise ProcessingError(f"No se encontró el archivo {display_name}.")
-    try:
-        source_size = source_path.stat().st_size
-    except OSError as exc:
-        raise ProcessingError(f"No se pudo leer el archivo {display_name}.") from exc
-    if source_size > settings.max_audio_bytes:
-        raise ProcessingError(f"El archivo {display_name} supera el límite permitido.")
-
-    try:
-        metadata = _run_probe(
-            source_path,
-            ffprobe,
-            settings.process_timeout_seconds,
-            demuxer,
-        )
-        duration = _media_duration(metadata)
-    except MissingExecutableError:
-        raise
-    except ProcessingError as exc:
-        raise ProcessingError(f"No se pudo analizar {display_name}: {exc}") from exc
-
-    streams = metadata.get("streams")
-    if not isinstance(streams, list) or not any(
-        isinstance(stream, dict) and stream.get("codec_type") == "audio"
-        for stream in streams
-    ):
-        raise ProcessingError(f"El archivo {display_name} no contiene una pista de audio.")
+        raise ProcessingError(f"El archivo {display_name} debe ser MP4, M4V, MOV, MKV, WebM o AVI.")
+    source_path, metadata, duration = _probed_source(
+        source, display_name, settings.max_video_bytes, settings, ffprobe, demuxer
+    )
+    format_info = metadata.get("format")
+    format_name = format_info.get("format_name") if isinstance(format_info, dict) else None
+    formats = set(format_name.split(",")) if isinstance(format_name, str) else set()
+    if not formats.intersection(_CONVERT_CONTAINERS[demuxer]):
+        raise ProcessingError(f"El archivo {display_name} no usa un contenedor válido.")
+    if not _has_stream(metadata, "video"):
+        raise ProcessingError(f"El archivo {display_name} no contiene una pista de video.")
     return source_path, display_name, metadata, duration, demuxer
 
 

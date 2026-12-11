@@ -4,8 +4,9 @@ import {
   estimateAudioSpeedBytes, estimateSpeedBytes, formatSpeed, hasAudio, parseSpeed, previewHint, sliderToSpeed,
   speedOutputDetail, speedOutputName, speedProblem, speedToSlider, speedWord
 } from './speed-options.js';
+import { videoFormatName } from './video-output.js';
 
-const EMPTY_DETAIL = 'Video MP4 H.264/AAC · El resultado listo se mostrará en el panel lateral.';
+const EMPTY_DETAIL = 'Mismo formato que el original · El resultado listo se mostrará en el panel lateral.';
 
 export function createSpeedControls({ form, media, clock, formatBytes, kind = 'video' }) {
   const audioOnly = kind === 'audio';
@@ -107,9 +108,11 @@ export function createSpeedControls({ form, media, clock, formatBytes, kind = 'v
       ? (audioOnly ? audioSpeedOutputName(entry.file.name, speed) : speedOutputName(entry.file.name, speed))
       : 'Archivo de salida';
     form.querySelector('[data-output-detail]').textContent = ready
-      ? (audioOnly ? audioSpeedOutputDetail(entry.file.name, options) : speedOutputDetail(info, options))
+      ? (audioOnly ? audioSpeedOutputDetail(entry.file.name, options) : speedOutputDetail(info, options, entry.file.name))
       : (audioOnly ? AUDIO_EMPTY_DETAIL : EMPTY_DETAIL);
-    if (audioOnly) form.querySelector('[data-output-badge]').textContent = entry ? (audioExtension(entry.file.name) ?? 'audio').toUpperCase() : 'Audio';
+    form.querySelector('[data-output-badge]').textContent = audioOnly
+      ? (entry ? (audioExtension(entry.file.name) ?? 'audio').toUpperCase() : 'Audio')
+      : (entry ? videoFormatName(entry.file.name) : 'Video');
     const duration = info?.duration;
     const knownDuration = Number.isFinite(duration) && duration > 0;
     form.querySelector('[data-stat-duration]').textContent = knownDuration ? clock(duration) : '—';
