@@ -60,6 +60,7 @@ def run(request: dict[str, object]) -> int:
             beam_size=5,
             vad_filter=bool(request["skip_silence"]),
             word_timestamps=True,
+            **({"hotwords": request["hotwords"]} if "hotwords" in request else {}),
         )
         emit({"type": "started", "duration": info.duration, "language": info.language})
         for segment in segments:

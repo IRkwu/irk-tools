@@ -14,6 +14,7 @@ from pydantic import BaseModel, ValidationError
 from starlette.concurrency import iterate_in_threadpool
 
 from ..core.jobs import JobManager, UnknownJobError, safe_output_name
+from . import vocabulary
 from .ask import AskService
 from .store import (
     EXPIRED_MESSAGE,
@@ -35,6 +36,9 @@ from .schemas import (
     TranscriptOrder,
     TranscriptSave,
     TranscriptUpdate,
+    VocabularyApply,
+    VocabularyRejection,
+    VocabularyWord,
 )
 from ..tools.transcribe.service import format_srt, format_txt
 
@@ -224,6 +228,53 @@ async def download_transcript(
         media_type=media_type,
         headers={"Content-Disposition": f'attachment; filename="{filename}"'},
     )
+
+
+@router.get("/vocabulary")
+async def list_vocabulary(request: Request) -> dict[str, object]:
+    return await _call(request, vocabulary.list_words)
+
+
+@router.post("/vocabulary", status_code=201)
+async def add_vocabulary_word(request: Request) -> dict[str, object]:
+    payload = await _body(request, VocabularyWord)
+    return await _call(request, vocabulary.add_word, payload.text, payload.variant)
+
+
+@router.get("/vocabulary/review")
+async def review_vocabulary(request: Request, catalog: Annotated[str, Query()] = "all") -> dict[str, object]:
+    return await _call(request, vocabulary.review, catalog)
+
+
+@router.post("/vocabulary/rejections", status_code=204)
+async def reject_correction(request: Request) -> Response:
+    payload = await _body(request, VocabularyRejection)
+    await _call(request, vocabulary.reject, payload.word_id, payload.found)
+    return Response(status_code=204)
+
+
+@router.delete("/vocabulary/rejections", status_code=204)
+async def undo_rejection(
+    request: Request, word_id: Annotated[str, Query()], found: Annotated[str, Query()]
+) -> Response:
+    await _call(request, vocabulary.undo_rejection, word_id, found)
+    return Response(status_code=204)
+
+
+@router.post("/vocabulary/apply")
+async def apply_vocabulary(request: Request) -> dict[str, int]:
+    payload = await _body(request, VocabularyApply)
+    result = await _call(request, vocabulary.apply_changes, payload.changes)
+    indexer = request.app.state.indexer
+    if result["transcripts"] and indexer is not None:
+        indexer.wake()
+    return result
+
+
+@router.delete("/vocabulary/{word_id}", status_code=204)
+async def delete_vocabulary_word(word_id: str, request: Request) -> Response:
+    await _call(request, vocabulary.delete_word, word_id)
+    return Response(status_code=204)
 
 
 @router.get("/ask/status")

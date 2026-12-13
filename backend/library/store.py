@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from collections.abc import Iterable, Iterator, Mapping, Sequence
-from contextlib import contextmanager
+from contextlib import AbstractContextManager, contextmanager
 from datetime import datetime, timezone
 import errno
 import json
@@ -20,7 +20,7 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-SCHEMA_VERSION = 4
+SCHEMA_VERSION = 5
 CATALOG_TONES = ("moss", "clay", "plum", "slate", "ochre")
 MAX_TITLE_LENGTH = 120
 SPACE_MARGIN_BYTES = 100 * 1024**2
@@ -152,6 +152,32 @@ PRAGMA user_version = 4;
 COMMIT;
 """
 
+MIGRATION_5 = """
+BEGIN;
+CREATE TABLE vocabulary (
+    id TEXT PRIMARY KEY,
+    text TEXT NOT NULL,
+    text_key TEXT NOT NULL UNIQUE,
+    variant TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL
+);
+CREATE TABLE vocabulary_rejections (
+    word_id TEXT NOT NULL REFERENCES vocabulary(id) ON DELETE CASCADE,
+    found_key TEXT NOT NULL,
+    PRIMARY KEY (word_id, found_key)
+);
+CREATE TABLE vocabulary_ignored (
+    word_id TEXT NOT NULL REFERENCES vocabulary(id) ON DELETE CASCADE,
+    found_key TEXT NOT NULL,
+    transcript_id TEXT NOT NULL REFERENCES transcripts(id) ON DELETE CASCADE,
+    position INTEGER NOT NULL,
+    PRIMARY KEY (word_id, found_key, transcript_id, position)
+);
+ALTER TABLE transcripts ADD COLUMN text_revision INTEGER NOT NULL DEFAULT 0;
+PRAGMA user_version = 5;
+COMMIT;
+"""
+
 INDEXED_CONDITION = (
     "EXISTS (SELECT 1 FROM chunks WHERE chunks.transcript_id = transcripts.id AND chunks.model = ?) "
     "AND NOT EXISTS (SELECT 1 FROM chunks WHERE chunks.transcript_id = transcripts.id AND chunks.model <> ?)"
@@ -164,7 +190,7 @@ SUMMARY_CONDITION = (
 
 TRANSCRIPT_COLUMNS = (
     "id, catalog_id, title, source_name, language, model, device, "
-    "duration_seconds, word_count, audio_bytes, created_at"
+    "duration_seconds, word_count, audio_bytes, created_at, text_revision"
 )
 
 
@@ -179,11 +205,11 @@ def normalize_text(value: str) -> str:
     return "".join(char for char in decomposed if not unicodedata.combining(char))
 
 
-def _search_text(title: str, texts: list[str]) -> str:
+def search_text_of(title: str, texts: list[str]) -> str:
     return normalize_text("\n".join([title, *texts]))
 
 
-def _now() -> str:
+def utc_now() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
 
@@ -235,6 +261,14 @@ class Library:
         finally:
             connection.close()
 
+    def read(self) -> AbstractContextManager[sqlite3.Connection]:
+        return self._connection()
+
+    @contextmanager
+    def write(self) -> Iterator[sqlite3.Connection]:
+        with self._write_lock, self._connection() as connection:
+            yield connection
+
     def _migrate(self) -> None:
         with self._connection() as connection:
             version = connection.execute("PRAGMA user_version").fetchone()[0]
@@ -249,6 +283,9 @@ class Library:
                 version = 3
             if version == 3:
                 connection.executescript(MIGRATION_4)
+                version = 4
+            if version == 4:
+                connection.executescript(MIGRATION_5)
             elif version != SCHEMA_VERSION:
                 raise LibraryError(503, OPEN_ERROR_MESSAGE)
 
@@ -285,7 +322,7 @@ class Library:
         return self.audio_dir / f"{transcript_id}.mp3"
 
     @staticmethod
-    def _require_catalog(connection: sqlite3.Connection, catalog_id: str | None) -> None:
+    def require_catalog(connection: sqlite3.Connection, catalog_id: str | None) -> None:
         if catalog_id is None:
             return
         found = connection.execute("SELECT 1 FROM catalogs WHERE id = ?", (catalog_id,)).fetchone()
@@ -346,7 +383,7 @@ class Library:
                 connection.execute(
                     "INSERT INTO catalogs (id, name, name_key, icon, tone, created_at, sort_order) "
                     "VALUES (?, ?, ?, ?, ?, ?, (SELECT COALESCE(MAX(sort_order), -1) + 1 FROM catalogs))",
-                    (catalog_id, name, normalize_text(name), icon, tone, _now()),
+                    (catalog_id, name, normalize_text(name), icon, tone, utc_now()),
                 )
             except sqlite3.IntegrityError as exc:
                 raise LibraryError(409, DUPLICATE_NAME_MESSAGE) from exc
@@ -356,7 +393,7 @@ class Library:
         self, catalog_id: str, *, name: str | None = None, icon: str | None = None
     ) -> dict[str, object]:
         with self._write_lock, self._connection() as connection:
-            self._require_catalog(connection, catalog_id)
+            self.require_catalog(connection, catalog_id)
             if name is not None:
                 try:
                     connection.execute(
@@ -399,7 +436,7 @@ class Library:
         catalog_id = None if catalog == "none" else catalog
         needle = normalize_text(query.strip())
         with self._connection() as connection:
-            self._require_catalog(connection, catalog_id)
+            self.require_catalog(connection, catalog_id)
             rows = connection.execute(
                 f"""
                 SELECT {TRANSCRIPT_COLUMNS} FROM transcripts
@@ -413,7 +450,7 @@ class Library:
     def reorder_transcripts(self, catalog: str, ids: Sequence[str]) -> None:
         catalog_id = None if catalog == "none" else catalog
         with self._write_lock, self._connection() as connection:
-            self._require_catalog(connection, catalog_id)
+            self.require_catalog(connection, catalog_id)
             current = {
                 row[0]
                 for row in connection.execute(
@@ -444,7 +481,7 @@ class Library:
         if existing is not None:
             return existing
         with self._connection() as connection:
-            self._require_catalog(connection, catalog_id)
+            self.require_catalog(connection, catalog_id)
         source = Path(str(metadata["audio_path"]))
         if not source.is_file():
             raise LibraryError(404, EXPIRED_MESSAGE)
@@ -499,9 +536,9 @@ class Library:
         title = _title_from(source_name)
         texts = [str(segment["text"]) for segment in segments]
         word_count = sum(len(text.split()) for text in texts)
-        search_text = _search_text(title, texts)
+        search_text = search_text_of(title, texts)
         with self._write_lock, self._connection() as connection:
-            self._require_catalog(connection, catalog_id)
+            self.require_catalog(connection, catalog_id)
             connection.execute(
                 """
                 INSERT INTO transcripts (
@@ -525,7 +562,7 @@ class Library:
                     word_count,
                     audio_bytes,
                     search_text,
-                    _now(),
+                    utc_now(),
                     catalog_id,
                 ),
             )
@@ -584,7 +621,7 @@ class Library:
         with self._write_lock, self._connection() as connection:
             self._transcript_row(connection, transcript_id)
             if move:
-                self._require_catalog(connection, catalog_id)
+                self.require_catalog(connection, catalog_id)
                 connection.execute(
                     "UPDATE transcripts SET catalog_id = ?, sort_order = "
                     "(SELECT COALESCE(MIN(sort_order), 0) - 1 FROM transcripts WHERE catalog_id IS ?) "
@@ -601,7 +638,7 @@ class Library:
                 ]
                 connection.execute(
                     "UPDATE transcripts SET title = ?, search_text = ? WHERE id = ?",
-                    (title, _search_text(title, texts), transcript_id),
+                    (title, search_text_of(title, texts), transcript_id),
                 )
             return dict(self._transcript_row(connection, transcript_id))
 
@@ -636,10 +673,17 @@ class Library:
         return [row["id"] for row in rows]
 
     def replace_chunks(
-        self, transcript_id: str, model: str, chunks: Sequence[Chunk], vectors: Sequence[bytes]
+        self,
+        transcript_id: str,
+        model: str,
+        chunks: Sequence[Chunk],
+        vectors: Sequence[bytes],
+        revision: int | None = None,
     ) -> None:
         with self._write_lock, self._connection() as connection:
-            self._transcript_row(connection, transcript_id)
+            row = self._transcript_row(connection, transcript_id)
+            if revision is not None and row["text_revision"] != revision:
+                return
             connection.execute("DELETE FROM chunks WHERE transcript_id = ?", (transcript_id,))
             for chunk, vector in zip(chunks, vectors, strict=True):
                 cursor = connection.execute(
@@ -654,7 +698,7 @@ class Library:
 
     def index_counts(self, model: str, catalog_id: str) -> dict[str, int]:
         with self._connection() as connection:
-            self._require_catalog(connection, catalog_id)
+            self.require_catalog(connection, catalog_id)
             row = connection.execute(
                 f"SELECT COUNT(*) AS total, COALESCE(SUM({INDEXED_CONDITION}), 0) AS ready "
                 "FROM transcripts WHERE catalog_id = ? AND word_count > 0",
@@ -729,20 +773,29 @@ class Library:
             ).fetchall()
         return [row["id"] for row in rows]
 
-    def save_summary(self, transcript_id: str, model: str, version: int, summary: Mapping[str, object]) -> None:
+    def save_summary(
+        self,
+        transcript_id: str,
+        model: str,
+        version: int,
+        summary: Mapping[str, object],
+        revision: int | None = None,
+    ) -> None:
         with self._write_lock, self._connection() as connection:
-            self._transcript_row(connection, transcript_id)
+            row = self._transcript_row(connection, transcript_id)
+            if revision is not None and row["text_revision"] != revision:
+                return
             connection.execute(
                 "INSERT INTO summaries (transcript_id, model, version, summary_json, created_at) "
                 "VALUES (?, ?, ?, ?, ?) ON CONFLICT(transcript_id) DO UPDATE SET "
                 "model = excluded.model, version = excluded.version, "
                 "summary_json = excluded.summary_json, created_at = excluded.created_at",
-                (transcript_id, model, version, json.dumps(dict(summary), ensure_ascii=False), _now()),
+                (transcript_id, model, version, json.dumps(dict(summary), ensure_ascii=False), utc_now()),
             )
 
     def summary_counts(self, model: str, version: int, catalog_id: str) -> dict[str, int]:
         with self._connection() as connection:
-            self._require_catalog(connection, catalog_id)
+            self.require_catalog(connection, catalog_id)
             row = connection.execute(
                 f"SELECT COUNT(*) AS total, COALESCE(SUM({SUMMARY_CONDITION}), 0) AS ready "
                 "FROM transcripts WHERE catalog_id = ? AND word_count > 0",
@@ -805,7 +858,7 @@ class Library:
 
     def list_conversations(self, catalog_id: str) -> list[dict[str, object]]:
         with self._connection() as connection:
-            self._require_catalog(connection, catalog_id)
+            self.require_catalog(connection, catalog_id)
             rows = connection.execute(
                 """
                 SELECT conversations.id, conversations.title, conversations.updated_at,
@@ -823,9 +876,9 @@ class Library:
 
     def create_conversation(self, catalog_id: str) -> dict[str, object]:
         conversation_id = str(uuid.uuid4())
-        now = _now()
+        now = utc_now()
         with self._write_lock, self._connection() as connection:
-            self._require_catalog(connection, catalog_id)
+            self.require_catalog(connection, catalog_id)
             connection.execute(
                 "INSERT INTO conversations (id, catalog_id, title, created_at, updated_at) "
                 "VALUES (?, ?, ?, ?, ?)",
@@ -872,7 +925,7 @@ class Library:
         stopped: bool,
         scope: Mapping[str, object] | None = None,
     ) -> dict[str, object]:
-        now = _now()
+        now = utc_now()
         saved_sources = [dict(source) for source in sources]
         saved_scope = dict(scope) if scope else None
         with self._write_lock, self._connection() as connection:

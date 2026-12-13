@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from typing import Literal
+from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
@@ -84,3 +84,39 @@ class TranscriptOrder(BaseModel):
 
     catalog: str = Field(min_length=1, max_length=64)
     ids: list[str] = Field(max_length=10000)
+
+
+class VocabularyWord(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    text: str = Field(min_length=1, max_length=60)
+    variant: str = Field(default="", max_length=60)
+
+
+class VocabularyRejection(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    word_id: str = Field(min_length=1, max_length=64)
+    found: str = Field(min_length=1, max_length=1000)
+
+
+class VocabularyMatch(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    transcript_id: str = Field(min_length=1, max_length=64)
+    position: int = Field(ge=0)
+
+
+class VocabularyApproval(VocabularyMatch):
+    ranges: list[tuple[Annotated[int, Field(ge=0)], Annotated[int, Field(ge=0)]]] = Field(min_length=1)
+
+
+class VocabularyChange(VocabularyRejection):
+    approved: list[VocabularyApproval] = Field(min_length=1)
+    ignored: list[VocabularyMatch] = Field(default_factory=list)
+
+
+class VocabularyApply(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    changes: list[VocabularyChange] = Field(min_length=1)
