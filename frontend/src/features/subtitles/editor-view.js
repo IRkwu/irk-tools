@@ -1,10 +1,11 @@
 import { cancelJob } from '../../shared/api.js';
 import { el, icon } from '../../shared/dom.js';
-import { clock } from '../../shared/time.js';
+import { clock, digitStep } from '../../shared/time.js';
 import { createAutosave } from './autosave.js';
 import { createCaption, loadFonts } from './caption.js';
 import {
   activeCueIndex,
+  addCue,
   cueEnd,
   cueStart,
   cueText,
@@ -35,6 +36,7 @@ import { createTimeline } from './timeline.js';
 
 const CANCELLED_MESSAGE = 'Trabajo cancelado.';
 const ZOOM_STEP = 1.15;
+const NO_ROOM_MESSAGE = 'No hay espacio aquí. Mueve o acorta un subtítulo.';
 const UNPLAYABLE_MESSAGE = 'El navegador no puede mostrar este video. Conviértelo a MP4 en Convertir para corregirlo mirándolo.';
 const SAVE_TEXTS = {
   saving: 'Guardando…',
@@ -43,6 +45,7 @@ const SAVE_TEXTS = {
   conflict: 'Este proyecto cambió en otra ventana.'
 };
 
+const edgeTime = (cue, edge) => edge === 'start' ? cueStart(cue) : cueEnd(cue);
 const seconds = value => `${value.toFixed(1).replace('.', ',')} s`;
 
 export function createEditorView({ project, fonts, memory, jobId = null, onBack, onLocate, onReload }) {
@@ -89,7 +92,8 @@ export function createEditorView({ project, fonts, memory, jobId = null, onBack,
   const undoButton = el('button', { class: 'text-button', type: 'button' }, 'Deshacer');
   const undoBar = el('div', { class: 'sub-undo', role: 'status', hidden: true }, undoText, undoButton);
   const list = el('ol', { class: 'sub-cues', tabindex: -1 });
-  const listHead = el('div', { class: 'sub-list-head' }, el('p', { class: 'field-label' }, 'Subtítulos'), countLabel);
+  const addButton = el('button', { class: 'sub-add', type: 'button', title: 'Añadir un subtítulo en la posición del video' }, icon('sub-add'), 'Añadir');
+  const listHead = el('div', { class: 'sub-list-head' }, el('p', { class: 'field-label' }, 'Subtítulos'), countLabel, addButton);
   let listWidth = 0;
 
   const panel = createStylePanel({ source, fonts, onStyle: changeStyle, onPreset: choosePreset, onWords: changeWords, onFormat: chooseFormat, onZoom: changeZoom });
@@ -170,6 +174,7 @@ export function createEditorView({ project, fonts, memory, jobId = null, onBack,
     burnAgainButton.hidden = mode !== 'done';
     downloadLink.hidden = mode !== 'done';
     element.classList.toggle('is-locked', busy);
+    addButton.disabled = busy;
     [list, undoBar, panel.element, timeline.element].forEach(part => { part.inert = busy; });
   }
 
@@ -200,7 +205,7 @@ export function createEditorView({ project, fonts, memory, jobId = null, onBack,
 
   function cueRow(cue, index) {
     const number = index + 1;
-    const time = (edge, label, value) => el('input', { type: 'text', 'data-time': edge, value: formatTimecode(value), 'aria-label': `${label} del subtítulo ${number}`, inputmode: 'decimal', spellcheck: 'false', autocomplete: 'off' });
+    const time = (edge, label, value) => el('input', { type: 'text', 'data-time': edge, value: formatTimecode(value), 'aria-label': `${label} del subtítulo ${number}`, title: 'Usa ↑ y ↓ para cambiar el dígito del cursor', inputmode: 'decimal', spellcheck: 'false', autocomplete: 'off' });
     const action = (name, text, label, options = {}) => el('button', { class: options.danger && 'is-danger', type: 'button', 'data-action': name, title: label, 'aria-label': label, disabled: options.disabled }, icon(`sub-${name}`), text);
     const text = el('textarea', { class: 'sub-text', rows: 1, lang: 'es', spellcheck: 'true', 'aria-label': `Texto del subtítulo ${number}` });
     text.value = shownText(cue);
@@ -259,6 +264,46 @@ export function createEditorView({ project, fonts, memory, jobId = null, onBack,
     state.cues = cues;
     renderCues();
     edited();
+  }
+
+  function cueWithEdge(index, edge, value) {
+    return edge === 'start' ? setCueStart(state.cues, index, value) : setCueEnd(state.cues, index, value, duration);
+  }
+
+  function moveEdge(index, edge, value) {
+    const cue = state.cues[index];
+    const next = cueWithEdge(index, edge, value);
+    if (cueStart(next) !== cueStart(cue) || cueEnd(next) !== cueEnd(cue)) replaceCue(index, next, `time:${edge}:${index}`);
+    refreshTimes(index);
+  }
+
+  function stepTime(field, direction) {
+    const value = parseTimecode(field.value);
+    if (value === null) return;
+    const caret = field.selectionStart;
+    const index = Number(field.closest('.sub-cue').dataset.index);
+    const edge = field.dataset.time;
+    const target = value + direction * digitStep(formatTimecode(value), caret);
+    const moved = edgeTime(cueWithEdge(index, edge, target), edge) - edgeTime(state.cues[index], edge);
+    if (showsSavedTime(field) && moved * direction < 0) return;
+    moveEdge(index, edge, target);
+    field.setSelectionRange(caret, caret);
+  }
+
+  function insertCue() {
+    const added = addCue(state.cues, state.unplayable ? state.time : video.currentTime, duration);
+    if (!added) {
+      showProblem({ message: NO_ROOM_MESSAGE });
+      return;
+    }
+    video.pause();
+    state.active = added.index;
+    replaceCues(added.cues, 'Subtítulo añadido');
+    seekTo(cueStart(state.cues[added.index]));
+    setActive(added.index, true);
+    const text = list.children[added.index].querySelector('.sub-text');
+    text.focus({ preventScroll: true });
+    text.select();
   }
 
   function setActive(index, reveal) {
@@ -401,27 +446,40 @@ export function createEditorView({ project, fonts, memory, jobId = null, onBack,
 
   function restore(next) {
     if (!next) return;
-    const typing = document.activeElement?.matches('.sub-text');
-    const focused = typing ? Number(document.activeElement.closest('.sub-cue').dataset.index) : -1;
+    const field = document.activeElement?.closest('.sub-text, [data-time]');
+    const focused = field ? Number(field.closest('.sub-cue').dataset.index) : -1;
+    const caret = field?.selectionStart;
     const recut = next.cues !== state.cues;
     Object.assign(state, next);
     showUndo(null);
     applyFraming();
     if (recut) renderCues();
     else refresh();
-    if (recut && typing) list.children[Math.min(focused, state.cues.length - 1)]?.querySelector('.sub-text').focus({ preventScroll: true });
+    if (recut && field) {
+      const edge = field.dataset.time;
+      const target = list.children[Math.min(focused, state.cues.length - 1)]?.querySelector(edge ? `[data-time="${edge}"]` : '.sub-text');
+      target?.focus({ preventScroll: true });
+      if (edge) target?.setSelectionRange(caret, caret);
+    }
     edited();
   }
 
   const undo = () => restore(history.undo(snapshot()));
   const redo = () => restore(history.redo(snapshot()));
 
+  function showsSavedTime(field) {
+    const edge = field.dataset.time;
+    if (!edge) return false;
+    const cue = state.cues[Number(field.closest('.sub-cue').dataset.index)];
+    return field.value === formatTimecode(edgeTime(cue, edge));
+  }
+
   function useHistory(event) {
     const key = event.key.toLowerCase();
     const field = event.target;
     if (!(event.ctrlKey || event.metaKey) || event.altKey || (key !== 'z' && key !== 'y')) return;
     if (!element.offsetParent || state.mode === 'busy' || document.querySelector('dialog[open]')) return;
-    if (field.matches('input[type="text"], input[type="search"]')) return;
+    if (field.matches('input[type="text"], input[type="search"]') && !showsSavedTime(field)) return;
     event.preventDefault();
     if (field.matches('.sub-text') && !field.value.trim()) {
       field.value = shownText(state.cues[Number(field.closest('.sub-cue').dataset.index)]);
@@ -509,10 +567,8 @@ export function createEditorView({ project, fonts, memory, jobId = null, onBack,
     if (!edge) return;
     const index = Number(event.target.closest('.sub-cue').dataset.index);
     const value = parseTimecode(event.target.value);
-    if (value !== null) {
-      replaceCue(index, edge === 'start' ? setCueStart(state.cues, index, value) : setCueEnd(state.cues, index, value, duration));
-    }
-    refreshTimes(index);
+    if (value === null) refreshTimes(index);
+    else moveEdge(index, edge, value);
   });
   list.addEventListener('focusout', event => {
     if (!event.target.matches('.sub-text') || !event.target.isConnected) return;
@@ -523,6 +579,9 @@ export function createEditorView({ project, fonts, memory, jobId = null, onBack,
   });
   list.addEventListener('keydown', event => {
     if (event.key === 'Enter' && event.target.matches('.sub-text') && !event.isComposing) event.preventDefault();
+    if (!event.target.dataset.time || !['ArrowUp', 'ArrowDown'].includes(event.key)) return;
+    event.preventDefault();
+    stepTime(event.target, event.key === 'ArrowUp' ? 1 : -1);
   });
   list.addEventListener('click', event => {
     const button = event.target.closest('[data-action]');
@@ -545,6 +604,7 @@ export function createEditorView({ project, fonts, memory, jobId = null, onBack,
     togglePlay();
   });
 
+  addButton.addEventListener('click', insertCue);
   undoButton.addEventListener('click', undo);
   element.addEventListener('pointerdown', history.press);
   for (const type of ['pointerup', 'pointercancel']) window.addEventListener(type, history.release, { signal });

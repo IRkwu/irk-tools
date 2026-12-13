@@ -1,4 +1,7 @@
 const MIN_CUE_S = 0.2;
+const ADDED_S = 1.5;
+const MIN_ADDED_S = 0.3;
+const ADDED_TEXT = 'Texto';
 const PAUSE_S = 0.5;
 const JOIN_GAP_S = 0.3;
 const EPSILON_S = 1e-6;
@@ -99,6 +102,27 @@ export function splitCue(cues, index, count) {
 export function mergeCue(cues, index) {
   if (index + 1 >= cues.length) return null;
   return cues.toSpliced(index, 2, { words: [...cues[index].words, ...cues[index + 1].words] });
+}
+
+export function addCue(cues, time, duration) {
+  const found = cues.findIndex(cue => cueStart(cue) > time + EPSILON_S);
+  const index = found < 0 ? cues.length : found;
+  const last = cues[index - 1];
+  const free = roomBefore(cues, index);
+  const limit = index < cues.length ? cueStart(cues[index]) : duration;
+  const insert = (start, previous) => ({
+    index,
+    cues: [...cues.slice(0, index - previous.length), ...previous, { words: [[ADDED_TEXT, round(start), round(Math.min(start + ADDED_S, limit))]] }, ...cues.slice(index)]
+  });
+  const over = time < free - EPSILON_S;
+  if (!over || time - cueStart(last) >= MIN_CUE_S - EPSILON_S) {
+    if (limit - time < MIN_CUE_S - EPSILON_S) return null;
+    return insert(time, over ? [stretchCue(last, cueStart(last), round(time))] : []);
+  }
+  if (limit - free >= MIN_ADDED_S - EPSILON_S) return insert(free, []);
+  if (cueEnd(last) - cueStart(last) < 2 * MIN_ADDED_S - EPSILON_S) return null;
+  const middle = round((cueStart(last) + cueEnd(last)) / 2);
+  return insert(middle, [stretchCue(last, cueStart(last), middle)]);
 }
 
 export function removeCue(cues, index) {
