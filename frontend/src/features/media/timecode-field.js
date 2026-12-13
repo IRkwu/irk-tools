@@ -1,3 +1,4 @@
+import { digitStep } from '../../shared/time.js';
 import { parseTime } from './media.js';
 import { formatTimecode } from './trim-logic.js';
 
@@ -7,12 +8,6 @@ const SEPARATORS = new Set([2, 5, 8]);
 const TENS_LIMITED = new Set([3, 6]);
 const HISTORY_LIMIT = 100;
 const PASTE_INPUT_TYPES = new Set(['insertFromPaste', 'insertFromDrop', 'insertReplacementText']);
-const SEGMENTS = [
-  { to: 2, seconds: 3600 },
-  { to: 5, seconds: 60 },
-  { to: 8, seconds: 1 },
-  { to: 12, seconds: 0.001 }
-];
 
 function digitAt(index, direction) {
   let position = index;
@@ -56,8 +51,8 @@ export function eraseForward(text, caret) {
 }
 
 export function stepTimecode(text, caret, delta, max = Infinity) {
-  const segment = SEGMENTS.find(item => caret <= item.to) ?? SEGMENTS.at(-1);
-  return { text: clampedTimecode(parseTime(normalizeTimecode(text)) + delta * segment.seconds, max), caret };
+  const value = normalizeTimecode(text);
+  return { text: clampedTimecode(parseTime(value) + delta * digitStep(value, caret), max), caret };
 }
 
 export function pastedTimecode(text, max = Infinity) {

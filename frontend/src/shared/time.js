@@ -7,3 +7,11 @@ export function clock(seconds) {
   const paddedMinutes = String(minutes).padStart(2, '0');
   return hours > 0 ? `${hours}:${paddedMinutes}:${rest}` : `${paddedMinutes}:${rest}`;
 }
+
+export function digitStep(text, caret) {
+  const at = /\d/.test(text[caret] ?? '') ? caret : caret - 1;
+  const point = text.indexOf('.');
+  if (at > point) return 10 ** (point - at);
+  const groups = text.slice(at, point).split(':');
+  return 10 ** (groups[0].length - 1) * 60 ** (groups.length - 1);
+}
