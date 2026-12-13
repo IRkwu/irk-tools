@@ -66,7 +66,7 @@ export function createCaption({ frame, fonts }) {
       if (index === 0 || starts.has(index)) rows.push(el('span', { class: 'sub-line' }));
       else rows.at(-1).append(' ');
       const shown = el('span', {}, displayWord(text, style.uppercase));
-      if (index === active) shown.style.color = style.highlight_color;
+      if (index === active) shown.style.color = cue.highlight_color ?? style.highlight_color;
       rows.at(-1).append(shown);
     });
     lines.replaceChildren(...rows);

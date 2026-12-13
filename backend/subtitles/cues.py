@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Mapping, Sequence
 import re
-from typing import Any
+from typing import Any, NotRequired, TypedDict
 
 MIN_WORD_S = 0.05
 PAUSE_S = 0.5
@@ -12,7 +12,11 @@ SENTENCE_END = (".", ":", "?", "!", "…")
 FINAL_MARK = re.compile(r"(?<=[^.,])[.,]\Z")
 
 Word = list[Any]
-CueData = dict[str, list[Word]]
+
+
+class CueData(TypedDict):
+    words: list[Word]
+    highlight_color: NotRequired[str]
 
 
 def without_final_mark(text: str) -> str:
@@ -113,5 +117,5 @@ def fit_cues(cues: Iterable[CueData], duration: float) -> list[CueData]:
             if start < duration - MIN_WORD_S
         ]
         if words:
-            fitted.append({"words": words})
+            fitted.append({**cue, "words": words})
     return fitted

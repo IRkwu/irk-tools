@@ -6,6 +6,7 @@ import { createCaption, loadFonts } from './caption.js';
 import {
   activeCueIndex,
   addCue,
+  colorCue,
   cueEnd,
   cueStart,
   cueText,
@@ -13,6 +14,8 @@ import {
   mergeCue,
   moveCue,
   parseTimecode,
+  pickCues,
+  picksSeveral,
   recutCues,
   removeCue,
   retextCue,
@@ -28,7 +31,7 @@ import { createHistory } from './history.js';
 import './icons.js';
 import { followJob } from './job-follow.js';
 import { createProgressBlock } from './progress-block.js';
-import { cueCountLabel, outputName } from './project-texts.js';
+import { cueCountLabel, outputName, pickedCountLabel } from './project-texts.js';
 import { presetStyle, styleForFormat } from './style-logic.js';
 import { createStylePanel } from './style-panel.js';
 import { exportProject, isConflict, needsVideo, saveProject, videoUrl } from './subtitles-api.js';
@@ -61,6 +64,8 @@ export function createEditorView({ project, fonts, memory, jobId = null, onBack,
     framing: clampFraming(project.framing, source),
     revision: project.revision,
     active: -1,
+    group: [],
+    unseen: false,
     time: 0,
     mode: 'idle',
     job: null,
@@ -96,11 +101,12 @@ export function createEditorView({ project, fonts, memory, jobId = null, onBack,
   const listHead = el('div', { class: 'sub-list-head' }, el('p', { class: 'field-label' }, 'Subtítulos'), countLabel, addButton);
   let listWidth = 0;
 
-  const panel = createStylePanel({ source, fonts, onStyle: changeStyle, onPreset: choosePreset, onWords: changeWords, onFormat: chooseFormat, onZoom: changeZoom });
+  const panel = createStylePanel({ source, fonts, onStyle: changeStyle, onCueColor: changeCueColor, onCueColorOpen: () => video.pause(), onPreset: choosePreset, onWords: changeWords, onFormat: chooseFormat, onZoom: changeZoom });
   const timeline = createTimeline({
     duration,
     onSeek: seekTo,
     onSelect: index => setActive(index, true),
+    onPick: pickCue,
     onDragStart: () => { state.dragBase = state.cues; },
     onDrag: dragCue,
     onDragEnd: () => { state.dragBase = null; }
@@ -203,15 +209,49 @@ export function createEditorView({ project, fonts, memory, jobId = null, onBack,
     showUndo(text);
   }
 
+  function showMark(mark, { highlight_color: color }) {
+    mark.hidden = !color;
+    mark.style.setProperty('--swatch', color ?? '');
+  }
+
+  function cueMark(cue, index) {
+    const label = `Cambiar el color propio del subtítulo ${index + 1}`;
+    const mark = el('button', { class: 'sub-mark', type: 'button', title: label, 'aria-label': label, 'aria-haspopup': 'dialog' });
+    mark.addEventListener('click', () => {
+      if (!state.group.includes(index)) setActive(index, false);
+    });
+    panel.attachCueColor(mark);
+    showMark(mark, cue);
+    return mark;
+  }
+
+  function showHighlight() {
+    element.classList.toggle('is-plain', !state.style.highlight);
+    panel.updateCueColor(picked().map(index => state.cues[index]), state.style);
+  }
+
+  function changeCueColor(color) {
+    const indexes = picked();
+    remember(color && `color:${indexes}`);
+    state.cues = state.cues.map((cue, index) => indexes.includes(index) ? colorCue(cue, color) : cue);
+    indexes.forEach(index => {
+      timeline.updateCue(index, state.cues[index]);
+      showMark(list.children[index].querySelector('.sub-mark'), state.cues[index]);
+    });
+    showHighlight();
+    refresh();
+    edited();
+  }
+
   function cueRow(cue, index) {
     const number = index + 1;
     const time = (edge, label, value) => el('input', { type: 'text', 'data-time': edge, value: formatTimecode(value), 'aria-label': `${label} del subtítulo ${number}`, title: 'Usa ↑ y ↓ para cambiar el dígito del cursor', inputmode: 'decimal', spellcheck: 'false', autocomplete: 'off' });
     const action = (name, text, label, options = {}) => el('button', { class: options.danger && 'is-danger', type: 'button', 'data-action': name, title: label, 'aria-label': label, disabled: options.disabled }, icon(`sub-${name}`), text);
     const text = el('textarea', { class: 'sub-text', rows: 1, lang: 'es', spellcheck: 'true', 'aria-label': `Texto del subtítulo ${number}` });
     text.value = shownText(cue);
-    return el('li', { class: `sub-cue${index === state.active ? ' is-active' : ''}`, 'data-index': index },
+    return el('li', { class: 'sub-cue', 'data-index': index },
       el('span', { class: 'sub-num' }, String(number)),
-      el('div', { class: 'sub-times' }, time('start', 'Inicio', cueStart(cue)), '→', time('end', 'Final', cueEnd(cue)), el('span', { class: 'sub-length' }, seconds(cueEnd(cue) - cueStart(cue)))),
+      el('div', { class: 'sub-times' }, time('start', 'Inicio', cueStart(cue)), '→', time('end', 'Final', cueEnd(cue)), el('span', { class: 'sub-length' }, seconds(cueEnd(cue) - cueStart(cue))), cueMark(cue, index)),
       text,
       el('div', { class: 'sub-actions' },
         action('split', 'Partir', 'Partir en el cursor'),
@@ -232,12 +272,13 @@ export function createEditorView({ project, fonts, memory, jobId = null, onBack,
 
   function renderCues() {
     const top = list.scrollTop;
+    if (state.cues.length !== list.children.length) state.group = [];
     state.active = Math.min(state.active, state.cues.length - 1);
     list.replaceChildren(...state.cues.map(cueRow));
+    panel.closeCueColor();
     fitAllTexts(top);
-    countLabel.textContent = cueCountLabel(state.cues.length);
     timeline.setCues(state.cues);
-    timeline.setActive(state.active);
+    showPicked();
     refresh();
   }
 
@@ -306,12 +347,42 @@ export function createEditorView({ project, fonts, memory, jobId = null, onBack,
     text.select();
   }
 
+  function picked() {
+    if (state.group.length) return state.group;
+    return state.active < 0 ? [] : [state.active];
+  }
+
+  function showPicked() {
+    const indexes = picked();
+    const several = indexes.length > 1;
+    [...list.children].forEach((row, index) => row.classList.toggle('is-active', indexes.includes(index)));
+    timeline.setPicked(indexes);
+    element.classList.toggle('has-several', several);
+    countLabel.textContent = several ? pickedCountLabel(indexes.length) : cueCountLabel(state.cues.length);
+    showHighlight();
+  }
+
+  function pickCue(index, range) {
+    video.pause();
+    const indexes = pickCues(picked(), index, range);
+    state.active = indexes.at(-1);
+    state.group = indexes.length > 1 ? indexes : [];
+    if (state.group.length) state.unseen = true;
+    list.focus({ preventScroll: true });
+    showPicked();
+  }
+
+  function clearGroup() {
+    if (!state.group.length) return;
+    state.group = [];
+    showPicked();
+  }
+
   function setActive(index, reveal) {
-    if (index !== state.active) {
-      list.children[state.active]?.classList.remove('is-active');
+    if (index !== state.active || state.group.length) {
       state.active = index;
-      list.children[index]?.classList.add('is-active');
-      timeline.setActive(index);
+      state.group = [];
+      showPicked();
     }
     const row = list.children[index];
     if (!row || !reveal) return;
@@ -319,6 +390,14 @@ export function createEditorView({ project, fonts, memory, jobId = null, onBack,
     const view = list.getBoundingClientRect();
     if (box.top < view.top) list.scrollTop += box.top - view.top;
     else if (box.bottom > view.bottom) list.scrollTop += box.bottom - view.bottom;
+  }
+
+  function showCueAtTime() {
+    const index = activeCueIndex(state.cues, state.time);
+    if (index < 0) return false;
+    state.unseen = false;
+    setActive(index, !list.contains(document.activeElement));
+    return true;
   }
 
   function refresh() {
@@ -346,8 +425,14 @@ export function createEditorView({ project, fonts, memory, jobId = null, onBack,
     const target = Math.min(Math.max(time, 0), duration);
     if (!state.unplayable) video.currentTime = target;
     showTime(target, true);
-    const index = activeCueIndex(state.cues, target);
-    if (index >= 0) setActive(index, !list.contains(document.activeElement));
+    if (!showCueAtTime()) clearGroup();
+  }
+
+  function visitCue(index) {
+    const moves = index !== state.active || state.unseen;
+    state.unseen = false;
+    setActive(index, false);
+    if (moves && video.paused) seekTo(cueStart(state.cues[index]));
   }
 
   function togglePlay() {
@@ -369,8 +454,7 @@ export function createEditorView({ project, fonts, memory, jobId = null, onBack,
     if (signal.aborted || video.paused) return;
     showTime(video.currentTime, true);
     framingView.drawBackdrop();
-    const index = activeCueIndex(state.cues, state.time);
-    if (index >= 0) setActive(index, !list.contains(document.activeElement));
+    showCueAtTime();
     requestAnimationFrame(followPlayback);
   }
 
@@ -395,6 +479,7 @@ export function createEditorView({ project, fonts, memory, jobId = null, onBack,
     remember(key);
     Object.assign(state, { style, preset });
     panel.update(state);
+    showHighlight();
     refresh();
     edited();
   }
@@ -440,12 +525,14 @@ export function createEditorView({ project, fonts, memory, jobId = null, onBack,
     state.words = words;
     state.cues = recutCues(state.cues, words);
     state.active = -1;
+    state.group = [];
     renderCues();
     edited();
   }
 
   function restore(next) {
     if (!next) return;
+    panel.closeColors();
     const field = document.activeElement?.closest('.sub-text, [data-time]');
     const focused = field ? Number(field.closest('.sub-cue').dataset.index) : -1;
     const caret = field?.selectionStart;
@@ -455,6 +542,7 @@ export function createEditorView({ project, fonts, memory, jobId = null, onBack,
     applyFraming();
     if (recut) renderCues();
     else refresh();
+    showHighlight();
     if (recut && field) {
       const edge = field.dataset.time;
       const target = list.children[Math.min(focused, state.cues.length - 1)]?.querySelector(edge ? `[data-time="${edge}"]` : '.sub-text');
@@ -474,11 +562,15 @@ export function createEditorView({ project, fonts, memory, jobId = null, onBack,
     return field.value === formatTimecode(edgeTime(cue, edge));
   }
 
+  function ignoresKeys() {
+    return !element.offsetParent || document.querySelector('dialog[open]');
+  }
+
   function useHistory(event) {
     const key = event.key.toLowerCase();
     const field = event.target;
     if (!(event.ctrlKey || event.metaKey) || event.altKey || (key !== 'z' && key !== 'y')) return;
-    if (!element.offsetParent || state.mode === 'busy' || document.querySelector('dialog[open]')) return;
+    if (ignoresKeys() || state.mode === 'busy') return;
     if (field.matches('input[type="text"], input[type="search"]') && !showsSavedTime(field)) return;
     event.preventDefault();
     if (field.matches('.sub-text') && !field.value.trim()) {
@@ -547,13 +639,27 @@ export function createEditorView({ project, fonts, memory, jobId = null, onBack,
     onBack();
   }
 
+  function pickedRow(event) {
+    const editing = event.shiftKey && event.target === document.activeElement;
+    if (!picksSeveral(event) || editing || event.target.closest('.sub-actions')) return null;
+    return event.target.closest('.sub-cue');
+  }
+
+  list.addEventListener('mousedown', event => {
+    if (pickedRow(event)) event.preventDefault();
+  });
+  list.addEventListener('click', event => {
+    const row = pickedRow(event);
+    if (!row) return;
+    event.stopPropagation();
+    pickCue(Number(row.dataset.index), event.shiftKey);
+  }, { capture: true });
   list.addEventListener('focusin', event => {
     const row = event.target.closest('.sub-cue');
     if (!row) return;
     const index = Number(row.dataset.index);
-    const changed = index !== state.active;
-    setActive(index, false);
-    if (changed && video.paused) seekTo(cueStart(state.cues[index]));
+    if (event.target.matches('.sub-mark') && state.group.includes(index)) return;
+    visitCue(index);
   });
   list.addEventListener('input', event => {
     if (!event.target.matches('.sub-text')) return;
@@ -584,6 +690,11 @@ export function createEditorView({ project, fonts, memory, jobId = null, onBack,
     stepTime(event.target, event.key === 'ArrowUp' ? 1 : -1);
   });
   list.addEventListener('click', event => {
+    if (!state.group.length || picksSeveral(event) || event.target.closest('.sub-mark')) return;
+    const row = event.target.closest('.sub-cue');
+    if (row) visitCue(Number(row.dataset.index));
+  });
+  list.addEventListener('click', event => {
     const button = event.target.closest('[data-action]');
     if (!button) return;
     const row = button.closest('.sub-cue');
@@ -609,6 +720,9 @@ export function createEditorView({ project, fonts, memory, jobId = null, onBack,
   element.addEventListener('pointerdown', history.press);
   for (const type of ['pointerup', 'pointercancel']) window.addEventListener(type, history.release, { signal });
   window.addEventListener('keydown', useHistory, { signal });
+  window.addEventListener('keydown', event => {
+    if (event.key === 'Escape' && !panel.isChoosing() && !ignoresKeys()) clearGroup();
+  }, { signal });
   playButton.addEventListener('click', togglePlay);
   previousButton.addEventListener('click', () => step(-1));
   nextButton.addEventListener('click', () => step(1));
@@ -625,6 +739,8 @@ export function createEditorView({ project, fonts, memory, jobId = null, onBack,
   stage.addEventListener('dblclick', () => fullscreenButton.click());
   video.addEventListener('play', () => {
     showPlaying();
+    clearGroup();
+    panel.closeCueColor();
     requestAnimationFrame(followPlayback);
   });
   video.addEventListener('pause', showPlaying);

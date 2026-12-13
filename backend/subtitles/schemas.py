@@ -24,6 +24,7 @@ class _Strict(BaseModel):
 
 class Cue(_Strict):
     words: list[Word] = Field(min_length=1, max_length=500)
+    highlight_color: Color | None = None
 
 
 class Style(_Strict):

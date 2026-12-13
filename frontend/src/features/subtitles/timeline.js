@@ -1,6 +1,6 @@
 import { el } from '../../shared/dom.js';
 import { clock } from '../../shared/time.js';
-import { cueEnd, cueStart, shownText } from './cues-logic.js';
+import { cueEnd, cueStart, picksSeveral, shownText } from './cues-logic.js';
 
 const MIN_PX_PER_SECOND = 45;
 const LABEL_PX = 64;
@@ -11,7 +11,7 @@ export function rulerStep(pxPerSecond) {
   return RULER_STEPS.find(step => step * pxPerSecond >= LABEL_PX) ?? RULER_STEPS.at(-1);
 }
 
-export function createTimeline({ duration, onSeek, onSelect, onDragStart, onDrag, onDragEnd }) {
+export function createTimeline({ duration, onSeek, onSelect, onPick, onDragStart, onDrag, onDragEnd }) {
   const blocks = el('div', { class: 'sub-blocks' });
   const ruler = el('div', { class: 'sub-ruler', 'aria-hidden': 'true' });
   const head = el('div', { class: 'sub-head' });
@@ -26,6 +26,8 @@ export function createTimeline({ duration, onSeek, onSelect, onDragStart, onDrag
     block.style.left = percent(cueStart(cue));
     block.style.width = percent(cueEnd(cue) - cueStart(cue));
     block.querySelector('.sub-block-text').textContent = shownText(cue);
+    block.classList.toggle('has-color', Boolean(cue.highlight_color));
+    block.style.setProperty('--mark', cue.highlight_color ?? '');
   }
 
   function layout() {
@@ -79,6 +81,10 @@ export function createTimeline({ duration, onSeek, onSelect, onDragStart, onDrag
       return;
     }
     const block = event.target.closest('.sub-block');
+    if (picksSeveral(event)) {
+      if (block) onPick(Number(block.dataset.index), event.shiftKey);
+      return;
+    }
     if (block) onSelect(Number(block.dataset.index));
     onSeek(timeAt(event.clientX));
   });
@@ -99,9 +105,8 @@ export function createTimeline({ duration, onSeek, onSelect, onDragStart, onDrag
     updateCue(index, cue) {
       place(blocks.children[index], cue);
     },
-    setActive(index) {
-      blocks.querySelector('.is-active')?.classList.remove('is-active');
-      blocks.children[index]?.classList.add('is-active');
+    setPicked(picked) {
+      [...blocks.children].forEach((block, index) => block.classList.toggle('is-active', picked.includes(index)));
     },
     setTime(time, follow) {
       head.style.left = percent(Math.min(time, duration));
