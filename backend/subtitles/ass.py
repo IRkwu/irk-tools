@@ -81,8 +81,10 @@ def _style_line(style: dict[str, Any], font: InstalledFont) -> str:
 
 
 def _cue_text(
-    words: Sequence[Any], breaks: Sequence[int], style: dict[str, Any], shadow: str, active: int | None
+    cue: CueData, breaks: Sequence[int], style: dict[str, Any], shadow: str, active: int | None
 ) -> str:
+    words = cue["words"]
+    highlight = _bgr(cue.get("highlight_color", style["highlight_color"]))
     parts = [f"{{{shadow}}}"] if shadow else []
     for index, (text, _start, _end) in enumerate(words):
         if index:
@@ -91,7 +93,7 @@ def _cue_text(
             text = without_final_mark(text)
         shown = escape_text(text.upper() if style["uppercase"] else text)
         if index == active:
-            shown = f"{{\\c&H{_bgr(style['highlight_color'])}&}}{shown}{{\\r{shadow}}}"
+            shown = f"{{\\c&H{highlight}&}}{shown}{{\\r{shadow}}}"
         parts.append(shown)
     return "".join(parts)
 
@@ -116,9 +118,9 @@ def build_ass(
         breaks = line_breaks[index]
         end = display_end(cues, index)
         if not style["highlight"]:
-            add(cue_start(cue), end, _cue_text(words, breaks, style, shadow, None))
+            add(cue_start(cue), end, _cue_text(cue, breaks, style, shadow, None))
             continue
         for position, word in enumerate(words):
             finish = words[position + 1][1] if position + 1 < len(words) else end
-            add(word[1], finish, _cue_text(words, breaks, style, shadow, position))
+            add(word[1], finish, _cue_text(cue, breaks, style, shadow, position))
     return HEADER.format(width=size[0], height=size[1], style=_style_line(style, font)) + "".join(lines)

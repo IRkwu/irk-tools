@@ -19,6 +19,10 @@ export function cueCountLabel(count) {
   return count === 1 ? '1 subtítulo' : `${count} subtítulos`;
 }
 
+export function pickedCountLabel(count) {
+  return `${count} seleccionados`;
+}
+
 export function statusNote(project) {
   if (project.status === 'missing') return { text: 'No se encontró el video', tone: 'is-missing' };
   const count = cueCountLabel(project.cue_count);

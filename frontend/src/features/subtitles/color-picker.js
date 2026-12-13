@@ -29,6 +29,7 @@ export function createColorPicker() {
   let pressedOpen = false;
   let apply = null;
   let current = '#000000';
+  let unset = false;
   let color = hexToHsv(current);
 
   function paint(hex) {
@@ -43,7 +44,8 @@ export function createColorPicker() {
   }
 
   function pick(hex, next = hexToHsv(hex)) {
-    const changed = hex !== current;
+    const changed = hex !== current || unset;
+    unset = false;
     color = next;
     paint(hex);
     if (changed) apply(hex);
@@ -73,7 +75,7 @@ export function createColorPicker() {
     pickAt(event);
   });
   shade.addEventListener('pointermove', event => {
-    if (shade.hasPointerCapture(event.pointerId)) pickAt(event);
+    if (shade.hasPointerCapture(event.pointerId) && element.matches(':popover-open')) pickAt(event);
   });
   shade.addEventListener('keydown', event => {
     const move = KEY_MOVES[event.key];
@@ -100,23 +102,29 @@ export function createColorPicker() {
 
   return {
     element,
-    attach(button, { label, value, onPick }) {
+    attach(button, { label, value, isSet = () => true, onPick, onOpen }) {
       button.addEventListener('pointerdown', () => { pressedOpen = opener === button && element.matches(':popover-open'); });
       button.addEventListener('click', () => {
         const close = pressedOpen;
         pressedOpen = false;
         if (element.matches(':popover-open')) element.hidePopover();
         if (close) return;
+        onOpen?.();
         opener?.setAttribute('aria-expanded', 'false');
         opener = button;
         apply = onPick;
         element.setAttribute('aria-label', `Elegir color: ${label}`);
         color = hexToHsv(value());
         paint(value());
+        unset = !isSet();
         element.showPopover();
         place();
         button.setAttribute('aria-expanded', 'true');
       });
+    },
+    isOpen: () => element.matches(':popover-open'),
+    close(onPick = apply) {
+      if (onPick === apply && element.matches(':popover-open')) element.hidePopover();
     },
     sync(button, value) {
       if (opener !== button || value === current) return;

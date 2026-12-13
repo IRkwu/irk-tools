@@ -297,6 +297,7 @@ class SubtitleProjects:
 
     def save(self, project_id: str, data: ProjectSave) -> int:
         payload = data.model_dump(mode="json")
+        payload["cues"] = [cue.model_dump(mode="json", exclude_none=True) for cue in data.cues]
         with self._lock:
             row = self._idle_row(project_id)
             if row["revision"] != data.revision:

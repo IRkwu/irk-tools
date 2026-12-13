@@ -52,7 +52,7 @@ function createTabs(panes) {
   return [tabs, el('div', { class: 'style-panes' }, parts)];
 }
 
-export function createStylePanel({ source, fonts, onStyle, onPreset, onWords, onFormat, onZoom }) {
+export function createStylePanel({ source, fonts, onStyle, onCueColor, onCueColorOpen, onPreset, onWords, onFormat, onZoom }) {
   const updates = [];
   const sliders = [];
   const picker = createColorPicker();
@@ -86,6 +86,41 @@ export function createStylePanel({ source, fonts, onStyle, onPreset, onWords, on
     return el('div', { class: 'sub-row' }, el('span', {}, label), el('span', {}, button));
   }
 
+  function createCueColor() {
+    const code = el('span');
+    const button = el('button', { class: 'color-button', type: 'button', 'aria-haspopup': 'dialog', 'aria-expanded': 'false' }, el('span', { class: 'color-dot' }), code);
+    const removeButton = el('button', { class: 'text-button', type: 'button' }, 'Quitar');
+    const title = el('span', {}, 'Color propio');
+    const row = el('div', { class: 'sub-row' }, title, el('span', { class: 'sub-own-color' }, button, removeButton));
+    let value = null;
+    let own = null;
+    const attach = opener => picker.attach(opener, { label: 'Color propio', value: () => value, isSet: () => Boolean(own), onPick: onCueColor, onOpen: onCueColorOpen });
+    attach(button);
+    removeButton.addEventListener('click', () => {
+      onCueColor(null);
+      button.focus();
+    });
+    return {
+      row,
+      attach,
+      update(cues, style) {
+        const colors = new Set(cues.map(cue => cue.highlight_color));
+        const mixed = colors.size > 1;
+        const several = cues.length > 1;
+        row.hidden = !cues.length || !style.highlight;
+        own = mixed ? null : cues[0]?.highlight_color;
+        value = own ?? style.highlight_color;
+        title.textContent = several ? `Color propio (${cues.length})` : 'Color propio';
+        code.textContent = mixed ? 'Varios' : own ? own.toUpperCase() : 'Elegir';
+        removeButton.hidden = !own && !mixed;
+        button.classList.toggle('is-empty', !own);
+        button.setAttribute('aria-label', `Color propio ${several ? `de los ${cues.length} subtítulos seleccionados` : 'del subtítulo seleccionado'}: ${own || mixed ? code.textContent : 'sin elegir'}`);
+        button.style.setProperty('--swatch', value);
+        picker.sync(button, value);
+      }
+    };
+  }
+
   function toggle(title, key, detail) {
     const input = el('input', { class: 'switch-input', type: 'checkbox', role: 'switch' });
     const note = el('small');
@@ -108,6 +143,7 @@ export function createStylePanel({ source, fonts, onStyle, onPreset, onWords, on
     return button;
   }
 
+  const cueColor = createCueColor();
   const formats = [
     { value: 'original', label: 'Original', detail: `${source.width} × ${source.height}` },
     { value: 'vertical', label: 'Vertical', detail: '9:16 · TikTok' },
@@ -159,7 +195,8 @@ export function createStylePanel({ source, fonts, onStyle, onPreset, onWords, on
           range('Contorno', 'stroke', 'px').row,
           shownWhen(color('Color contorno', 'stroke_color'), style => style.stroke > 0),
           toggle('Resaltar la palabra que se dice', 'highlight', style => style.highlight ? 'Cambia de color palabra por palabra' : 'Todo el subtítulo del mismo color'),
-          shownWhen(color('Resaltado', 'highlight_color'), style => style.highlight)
+          shownWhen(color('Color general', 'highlight_color'), style => style.highlight),
+          cueColor.row
         ]
       },
       {
@@ -178,6 +215,11 @@ export function createStylePanel({ source, fonts, onStyle, onPreset, onWords, on
 
   return {
     element,
+    attachCueColor: cueColor.attach,
+    updateCueColor: cueColor.update,
+    closeCueColor: () => picker.close(onCueColor),
+    closeColors: () => picker.close(),
+    isChoosing: picker.isOpen,
     setSize(size) {
       const ranges = styleRanges(size);
       sliders.forEach(({ key, input }) => {

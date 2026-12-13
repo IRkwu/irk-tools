@@ -20,6 +20,24 @@ function tokens(text) {
   return text.trim().split(/\s+/).filter(Boolean).map(token => token.slice(0, MAX_WORD_LENGTH));
 }
 
+export function picksSeveral(event) {
+  return event.ctrlKey || event.metaKey || event.shiftKey;
+}
+
+export function pickCues(picked, index, range) {
+  const last = picked.at(-1) ?? index;
+  if (range) {
+    const step = index < last ? 1 : -1;
+    return Array.from({ length: Math.abs(index - last) + 1 }, (_, offset) => index + offset * step);
+  }
+  if (!picked.includes(index)) return [...picked, index];
+  return picked.length > 1 ? picked.filter(item => item !== index) : picked;
+}
+
+export function colorCue({ words }, color) {
+  return color ? { words, highlight_color: color } : { words };
+}
+
 export function buildCues(words, perCue) {
   const cues = [];
   let current = [];
@@ -39,7 +57,13 @@ export function buildCues(words, perCue) {
 }
 
 export function recutCues(cues, perCue) {
-  return buildCues(cues.flatMap(cue => cue.words), perCue);
+  const colors = cues.flatMap(cue => cue.words.map(() => cue.highlight_color));
+  let first = 0;
+  return buildCues(cues.flatMap(cue => cue.words), perCue).map(cue => {
+    const color = colors[first];
+    first += cue.words.length;
+    return colorCue(cue, color);
+  });
 }
 
 export function retextCue(cue, text) {
@@ -47,12 +71,13 @@ export function retextCue(cue, text) {
   if (!texts.length) return null;
   const lastWord = cue.words.at(-1)[0];
   if (texts.at(-1) === withoutFinalMark(lastWord)) texts[texts.length - 1] = lastWord;
-  if (texts.length === cue.words.length) return { words: cue.words.map((word, index) => [texts[index], word[1], word[2]]) };
+  if (texts.length === cue.words.length) return { ...cue, words: cue.words.map((word, index) => [texts[index], word[1], word[2]]) };
   const start = cueStart(cue);
   const end = cueEnd(cue);
   const total = texts.reduce((sum, item) => sum + item.length + 2, 0);
   let used = 0;
   return {
+    ...cue,
     words: texts.map(item => {
       const from = start + (end - start) * used / total;
       used += item.length + 2;
@@ -64,7 +89,7 @@ export function retextCue(cue, text) {
 function stretchCue(cue, start, end) {
   const from = cueStart(cue);
   const scale = (end - start) / Math.max(cueEnd(cue) - from, 0.001);
-  return { words: cue.words.map(([text, first, last]) => [text, round(start + (first - from) * scale), round(start + (last - from) * scale)]) };
+  return { ...cue, words: cue.words.map(([text, first, last]) => [text, round(start + (first - from) * scale), round(start + (last - from) * scale)]) };
 }
 
 const roomBefore = (cues, index) => index > 0 ? cueEnd(cues[index - 1]) : 0;
@@ -94,14 +119,16 @@ export function moveCue(cues, index, start, duration) {
 }
 
 export function splitCue(cues, index, count) {
-  const { words } = cues[index];
+  const cue = cues[index];
+  const { words } = cue;
   if (count <= 0 || count >= words.length) return null;
-  return cues.toSpliced(index, 1, { words: words.slice(0, count) }, { words: words.slice(count) });
+  return cues.toSpliced(index, 1, { ...cue, words: words.slice(0, count) }, { ...cue, words: words.slice(count) });
 }
 
 export function mergeCue(cues, index) {
   if (index + 1 >= cues.length) return null;
-  return cues.toSpliced(index, 2, { words: [...cues[index].words, ...cues[index + 1].words] });
+  const [cue, next] = cues.slice(index, index + 2);
+  return cues.toSpliced(index, 2, { ...next, ...cue, words: [...cue.words, ...next.words] });
 }
 
 export function addCue(cues, time, duration) {
