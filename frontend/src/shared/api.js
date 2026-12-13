@@ -130,7 +130,7 @@ export function cancelJob(id) {
   return requestJSON(`/api/jobs/${encodeURIComponent(id)}/cancel`, { method: 'POST' });
 }
 
-function delay(milliseconds, signal) {
+export function delay(milliseconds, signal) {
   return new Promise((resolve, reject) => {
     if (signal?.aborted) {
       reject(new DOMException('Consulta detenida.', 'AbortError'));

@@ -27,7 +27,8 @@ import { createLibrarySave } from './features/library/library-save.js';
 import { createLibraryView } from './features/library/library-view.js';
 import { createImagesTool } from './features/images/images-tool.js';
 import { createTranscribeTool } from './features/transcribe/transcribe-tool.js';
-import { collectTranscribeOptions } from './features/transcribe/transcription.js';
+import { collectTranscribeOptions, TRANSCRIBE_MODELS } from './features/transcribe/transcription.js';
+import { createSubtitlesView } from './features/subtitles/subtitles-view.js';
 import { CONVERT_TOOLS, KIND_TOOLS, kindOfTool, readConvertKind, writeConvertKind } from './features/convert/convert-kind.js';
 import { audioActionLabel, collectConvertAudioOptions, validateAudioFiles } from './features/convert/audio-convert.js';
 import { collectConvertVideoOptions, validateVideoFile } from './features/convert/video-convert.js';
@@ -126,6 +127,11 @@ const LIBRARY_INFO = {
   intro: 'Ordena tus transcripciones por tema y haz preguntas sobre cada catálogo.'
 };
 
+const SUBTITLES_INFO = {
+  heading: 'Subtitular video',
+  intro: 'Transcribe un clip, corrige los subtítulos mirándolo y quémalos en la imagen.'
+};
+
 const localStore = (() => { try { return localStorage; } catch { return null; } })();
 
 const state = {
@@ -150,6 +156,8 @@ const navButtons = [...document.querySelectorAll('[data-tool]')];
 const libraryNav = document.querySelector('[data-library-nav]');
 const toolsView = document.querySelector('#tools-view');
 const libraryRoot = document.querySelector('#library-view');
+const subtitlesNav = document.querySelector('[data-subtitles-nav]');
+const subtitlesRoot = document.querySelector('#subtitles-view');
 const forms = new Map([...document.querySelectorAll('[data-tool-form]')].map(form => [form.dataset.toolForm, form]));
 const imagesTool = createImagesTool({ form: forms.get('images') });
 const audioControls = createAudioControls({ form: forms.get('audio'), clock, formatBytes });
@@ -260,6 +268,17 @@ let pickingFile = false;
 const NATIVE_PICKER_TOOLS = new Set(['audio', 'trim', 'compress', 'speed', 'speed_audio', 'trim_audio', 'transcribe', 'convert_video']);
 const remoteClient = isRemoteClient(location.hostname);
 const uploadApi = { createUpload, sendUploadChunk, fetchUploadStatus };
+const subtitlesView = createSubtitlesView({
+  root: subtitlesRoot,
+  dialog: document.querySelector('#subtitles-dialog'),
+  menu: document.querySelector('#subtitles-menu'),
+  remote: remoteClient,
+  storage: sessionStorage,
+  models: TRANSCRIBE_MODELS,
+  formatBytes,
+  validateVideo: file => validateVideoFile(file, MAX_VIDEO_BYTES),
+  dropChoice
+});
 
 function isMediaTool(tool) {
   return mediaControllers.has(tool);
@@ -678,18 +697,23 @@ function render() {
   const tool = state.activeTool;
   const active = state.activeJob;
   const inLibrary = state.view === 'library';
-  const info = inLibrary ? LIBRARY_INFO : TOOL_INFO[tool];
+  const inSubtitles = state.view === 'subtitles';
+  const inTools = state.view === 'tools';
+  const info = inLibrary ? LIBRARY_INFO : inSubtitles ? SUBTITLES_INFO : TOOL_INFO[tool];
   document.querySelector('#page-heading').textContent = info.heading;
   document.querySelector('#page-intro').textContent = info.intro;
-  toolsView.hidden = inLibrary;
+  toolsView.hidden = !inTools;
   libraryRoot.hidden = !inLibrary;
+  subtitlesRoot.hidden = !inSubtitles;
   navButtons.forEach(button => {
     const current = button.dataset.tool === 'convert' ? CONVERT_TOOLS.has(tool) : button.dataset.tool === 'speed' ? SPEED_TOOLS.has(tool) : button.dataset.tool === tool;
-    if (!inLibrary && current) button.setAttribute('aria-current', 'page');
+    if (inTools && current) button.setAttribute('aria-current', 'page');
     else button.removeAttribute('aria-current');
   });
   if (inLibrary) libraryNav.setAttribute('aria-current', 'page');
   else libraryNav.removeAttribute('aria-current');
+  if (inSubtitles) subtitlesNav.setAttribute('aria-current', 'page');
+  else subtitlesNav.removeAttribute('aria-current');
   forms.forEach((form, key) => {
     form.classList.toggle('is-hidden', key !== tool);
     const feedback = form.querySelector('.form-feedback');
@@ -753,6 +777,7 @@ function setActiveTool(tool) {
   state.activeTool = tool;
   state.view = 'tools';
   libraryView.hide();
+  subtitlesView.hide();
   render();
   if (cameFromLibrary && tool === 'transcribe') librarySave.refresh();
 }
@@ -762,9 +787,20 @@ function showLibrary(target = null) {
   audioBatch.stop();
   speedAudioPlayer.pause();
   state.view = 'library';
+  subtitlesView.hide();
   render();
   if (target) libraryView.open(target);
   else libraryView.show();
+}
+
+function showSubtitles() {
+  transcribeTool.pause();
+  audioBatch.stop();
+  speedAudioPlayer.pause();
+  state.view = 'subtitles';
+  libraryView.hide();
+  render();
+  subtitlesView.show();
 }
 
 function validateMediaFile(tool, file) {
@@ -1174,6 +1210,7 @@ document.querySelectorAll('[data-speed-kind]').forEach(group => {
   });
 });
 libraryNav.addEventListener('click', () => showLibrary());
+subtitlesNav.addEventListener('click', showSubtitles);
 jobCancelButton.addEventListener('click', cancelActiveJob);
 
 document.querySelectorAll('[data-choose]').forEach(button => {
@@ -1235,22 +1272,21 @@ function flashBlocked(tool) {
   setError(tool, DROP_BLOCKED_MESSAGE, [], 'info');
 }
 
-async function handleDrop(tool, fileList) {
-  const files = [...fileList];
+async function dropChoice(tool, files) {
   const decision = dropDecision(tool, files, dropSettings.current());
-  if (decision === 'blocked') {
-    flashBlocked(tool);
-    return;
-  }
-  if (decision === 'accept') {
-    addFiles(tool, files);
-    return;
-  }
+  if (decision !== 'warn') return decision;
   const largest = files.reduce((max, item) => Math.max(max, item.size), 0);
   const { choice, dontAsk } = await heavyFileDialog.ask({ kind: fileKind(tool), sizeLabel: formatBytes(largest), remote: remoteClient });
   if (dontAsk) dropSettings.disableHeavyWarning();
-  if (choice === 'pick') chooseLocalFile(tool);
-  else if (choice === 'continue') addFiles(tool, files);
+  return choice === 'continue' ? 'accept' : choice;
+}
+
+async function handleDrop(tool, fileList) {
+  const files = [...fileList];
+  const choice = await dropChoice(tool, files);
+  if (choice === 'blocked') flashBlocked(tool);
+  else if (choice === 'pick') chooseLocalFile(tool);
+  else if (choice === 'accept') addFiles(tool, files);
 }
 
 document.querySelectorAll('[data-drop-zone]').forEach(zone => {
@@ -1410,3 +1446,6 @@ renderFileList('convert_audio');
 renderFileList('convert_video');
 render();
 resumeJob();
+subtitlesView.resume().then(resumed => {
+  if (resumed) showSubtitles();
+});

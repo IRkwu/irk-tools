@@ -3,7 +3,7 @@ export const DROP_BLOCKED_MESSAGE = 'Arrastrar está desactivado en Ajustes. Usa
 export const DROP_OFF_NOTE = 'Arrastrar está desactivado en Ajustes.';
 
 const KEYS = { dropEnabled: 'tools-drop-enabled', heavyWarning: 'tools-heavy-warning' };
-const MEDIA_TOOLS = new Set(['audio', 'trim', 'compress', 'speed', 'speed_audio', 'trim_audio', 'transcribe', 'convert_video']);
+const MEDIA_TOOLS = new Set(['audio', 'trim', 'compress', 'speed', 'speed_audio', 'trim_audio', 'transcribe', 'convert_video', 'subtitles']);
 const AUDIO_TOOLS = new Set(['trim_audio', 'transcribe', 'speed_audio']);
 
 function readFlag(storage, key) {

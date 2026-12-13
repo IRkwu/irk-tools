@@ -46,6 +46,8 @@ from .library.indexer import Indexer
 from .library.ollama import OllamaClient
 from .library.store import Library, LibraryError
 from .library.router import router as library_router
+from .subtitles.router import router as subtitles_router
+from .subtitles.store import ProjectError, SubtitleProjects
 from .tools.mp4_to_mp3.service import extract_audio
 from .tools.trim_audio.service import trim_audio
 from .tools.trim_video.service import trim_video
@@ -117,6 +119,7 @@ _LOCAL_EXTENSIONS = {
     "trim_audio": _CONVERT_AUDIO_EXTENSIONS,
     "transcribe": _TRANSCRIBE_EXTENSIONS,
     "convert_video": _CONVERT_VIDEO_EXTENSIONS,
+    "subtitles": _CONVERT_VIDEO_EXTENSIONS,
 }
 _LOCAL_EXTENSION_ERRORS = {
     "audio": _CONVERT_VIDEO_EXTENSION_ERROR,
@@ -127,6 +130,7 @@ _LOCAL_EXTENSION_ERRORS = {
     "trim_audio": _SPEED_AUDIO_EXTENSION_ERROR,
     "transcribe": _SPEED_AUDIO_EXTENSION_ERROR,
     "convert_video": _CONVERT_VIDEO_EXTENSION_ERROR,
+    "subtitles": _CONVERT_VIDEO_EXTENSION_ERROR,
 }
 _PREVIEW_MEDIA_TYPES = {
     ".mp4": "video/mp4",
@@ -396,7 +400,7 @@ class UploadGuardMiddleware:
 
 def _is_transcribing(manager: JobManager) -> bool:
     view = manager.active_view()
-    return view is not None and view["tool"] == "transcribe"
+    return view is not None and view["tool"] in {"transcribe", "subtitles"}
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
@@ -436,6 +440,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 except (LibraryError, sqlite3.Error, OSError):
                     logger.exception("No se pudo abrir la biblioteca.")
                     app.state.library = None
+                try:
+                    app.state.subtitle_projects = SubtitleProjects(limits.library_dir.parent / "subtitulos")
+                except (ProjectError, sqlite3.Error, OSError):
+                    logger.exception("No se pudieron abrir los proyectos de subtítulos.")
+                    app.state.subtitle_projects = None
                 if app.state.library is not None and limits.ollama_enabled:
                     ollama = OllamaClient(limits.ollama_url)
                     is_transcribing = partial(_is_transcribing, manager)
@@ -483,6 +492,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                     app.state.file_picker = None
                     app.state.waveforms = None
                     app.state.library = None
+                    app.state.subtitle_projects = None
                     app.state.ask = None
                     app.state.indexer = None
                     tempfile.tempdir = previous_tempdir
@@ -492,6 +502,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.manager = None
     app.state.uploads = None
     app.state.library = None
+    app.state.subtitle_projects = None
     app.state.ask = None
     app.state.indexer = None
     app.state.file_picker = None
@@ -501,6 +512,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.preview_streams = PreviewStreams()
     app.state.upload_spool_dir = upload_spool_dir
     app.include_router(library_router)
+    app.include_router(subtitles_router, dependencies=[Depends(_require_same_origin)])
 
     app.add_middleware(UploadGuardMiddleware, chunk_limit=limits.upload_chunk_bytes)
     app.add_middleware(AccessGuardMiddleware, settings=limits)
@@ -525,6 +537,20 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 job_id, callback
             ),
         )
+
+    def subtitle_transcriber():
+        _require_video_executables()
+        if not whisper_available():
+            raise MissingExecutableError(MISSING_WHISPER_MESSAGE)
+
+        def transcribe(job_id: str, source: Path, name: str, choice: dict[str, str], destination: Path):
+            return run_transcription(
+                job_id, source, name, TranscribeOptions(**choice, skip_silence=True), destination
+            )
+
+        return transcribe
+
+    app.state.subtitle_transcriber = subtitle_transcriber
 
     @app.post("/api/jobs", status_code=202)
     async def submit_job(

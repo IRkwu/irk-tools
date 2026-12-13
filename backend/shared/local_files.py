@@ -12,8 +12,8 @@ from fastapi.responses import FileResponse, JSONResponse, Response
 from pydantic import BaseModel, ConfigDict, Field
 from starlette.types import Message, Receive, Scope, Send
 
-LocalTool = Literal["audio", "trim", "compress", "speed", "speed_audio", "trim_audio", "transcribe", "convert_video"]
-PreviewTool = Literal["audio", "trim", "compress", "speed", "speed_audio", "trim_audio", "transcribe", "convert_video"]
+LocalTool = Literal["audio", "trim", "compress", "speed", "speed_audio", "trim_audio", "transcribe", "convert_video", "subtitles"]
+PreviewTool = LocalTool
 WaveformTool = Literal["trim_audio", "transcribe", "speed_audio"]
 
 
