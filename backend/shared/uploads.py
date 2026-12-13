@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+import os
 from pathlib import Path
 import secrets
 import shutil
@@ -110,6 +111,17 @@ class UploadStore:
             upload = self._require_locked(token)
             if upload.pins:
                 raise UploadError(409, "Hay un trabajo en curso con este archivo.")
+            self._remove_locked(upload)
+
+    def adopt(self, token: str, destination: Path) -> None:
+        with self._lock:
+            upload = self._require_locked(token)
+            if not upload.complete:
+                raise UploadError(409, "Espera a que termine la subida.")
+            try:
+                os.replace(upload.path, destination)
+            except OSError:
+                shutil.copyfile(upload.path, destination)
             self._remove_locked(upload)
 
     def pin(self, token: str) -> None:

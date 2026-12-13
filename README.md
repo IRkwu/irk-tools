@@ -77,6 +77,17 @@ Convierte un audio MP3, WAV, M4A, FLAC, OGG, OPUS o AAC en texto con Whisper, de
 
 Cada transcripción puede durar hasta 6 horas. Los resultados que no se guardan en un catálogo son temporales.
 
+### Subtitular video
+
+Transcribe un clip de hasta 30 minutos con Whisper, permite corregir los subtítulos mirando el video y entrega un MP4 con los subtítulos quemados.
+
+- **Editor:** texto, inicio y fin de cada subtítulo, partir, unir y eliminar. Ctrl+Z deshace y Ctrl+Y rehace cualquier cambio. Los cortes pueden ser de 1, hasta 3 o hasta 6 palabras. La coma o el punto al final de un subtítulo no se muestran.
+- **Formato:** original, vertical (1080 × 1920) u horizontal (1920 × 1080). El video se mueve y se acerca dentro del cuadro, y lo que no cubre se rellena con el mismo video desenfocado.
+- **Estilo:** cuatro estilos rápidos y ajustes de fuente, tamaño, colores, contorno, sombra, caja y posición, con la palabra que se dice resaltada. Un proyecto nuevo empieza con el último estilo usado.
+- **Proyectos:** cada video queda guardado para retomarlo. Si se elige con «Seleccionar archivo» se usa desde su carpeta; si se arrastra o se sube desde otro dispositivo, se guarda una copia. Si el video se movió, «Buscar video…» lo vuelve a enlazar.
+
+Los proyectos se guardan en una carpeta `subtitulos` junto a la biblioteca (`datos/subtitulos` por defecto).
+
 ### Catálogos
 
 Los catálogos forman una biblioteca permanente para ordenar las transcripciones por tema. Cada uno tiene un nombre y un ícono, y las transcripciones que no pertenecen a ninguno quedan en **Sin catálogo**.

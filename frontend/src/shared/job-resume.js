@@ -22,6 +22,8 @@ export function forgetJob(storage) {
   }
 }
 
+const OWN_RESUME_TOOLS = new Set(['transcribe', 'subtitles', 'subtitles_export']);
+
 export function resumableJob(active, stored) {
-  return [active, stored].find(job => job && job.tool !== 'transcribe') ?? null;
+  return [active, stored].find(job => job && !OWN_RESUME_TOOLS.has(job.tool)) ?? null;
 }

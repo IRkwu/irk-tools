@@ -45,6 +45,7 @@ _PICKER_DIALOGS = {
     "trim_audio": _AUDIO_DIALOG,
     "transcribe": _AUDIO_DIALOG,
     "convert_video": _VIDEO_DIALOG,
+    "subtitles": _VIDEO_DIALOG,
 }
 
 

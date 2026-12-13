@@ -8,6 +8,7 @@
   <script src="/static/src/shared/theme.js"></script>
   <link rel="stylesheet" href="/static/src/styles/base.css">
   <link rel="stylesheet" href="/static/src/features/library/library.css">
+  <link rel="stylesheet" href="/static/src/features/subtitles/subtitles.css">
 </head>
 <body>
   <div class="shell">
@@ -35,6 +36,9 @@
         </button>
         <button class="nav-button" type="button" data-tool="transcribe" aria-current="false">
           <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a3 3 0 0 0-3 3v5a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3Z"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3M9 21h6"/></svg>Transcribir audio
+        </button>
+        <button class="nav-button" type="button" data-subtitles-nav>
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="5" width="20" height="14" rx="2"/><path d="M6 15h5M13 15h5M6 11h3M11 11h7"/></svg>Subtitular video
         </button>
       </nav>
       <p class="section-label library-label">Biblioteca</p>
@@ -850,6 +854,9 @@
         </aside>
       </div>
       <section class="panel library-view" id="library-view" aria-label="Biblioteca de transcripciones" hidden></section>
+      <div id="subtitles-view" hidden></div>
+      <dialog class="app-dialog" id="subtitles-dialog" aria-labelledby="subtitles-dialog-title" aria-describedby="subtitles-dialog-lead"></dialog>
+      <div class="library-menu" id="subtitles-menu" role="menu" popover="auto"></div>
       <audio id="library-audio" preload="metadata"></audio>
       <div class="library-menu" id="library-menu" role="menu" popover="auto"></div>
       <div class="icon-popover" id="library-icon-popover" role="dialog" aria-label="Elegir ícono" popover="auto"></div>
