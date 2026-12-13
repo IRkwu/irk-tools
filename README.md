@@ -101,6 +101,8 @@ Los catálogos forman una biblioteca permanente para ordenar las transcripciones
 
 La biblioteca se guarda en `datos/biblioteca`, dentro del repositorio e ignorada por git. Para usar otra ubicación, copia `.env.example` como `.env` y define `TOOLS_LIBRARY_DIR` con una ruta absoluta o con una ruta relativa dentro de `datos/` (por ejemplo, `datos/mi-biblioteca`), para que git la ignore.
 
+La primera vez que se abre la biblioteca con esta versión se actualiza su formato y las versiones anteriores ya no podrán abrirla: conviene respaldar `datos/biblioteca` antes.
+
 ### Preguntar con Ollama
 
 Preguntar usa [Ollama](https://ollama.com) en este equipo y viene desactivado. Para activarlo, en `.env`:
@@ -112,9 +114,16 @@ Preguntar usa [Ollama](https://ollama.com) en este equipo y viene desactivado. P
 
 Ambos modelos deben estar instalados (`ollama pull qwen3.5:4b` y `ollama pull qwen3-embedding:0.6b`). Al arrancar, irk-tools prepara en segundo plano las transcripciones guardadas: primero la búsqueda y después un resumen de cada una para las preguntas generales (alrededor de 1 min por hora de audio, una sola vez); mientras haya una transcripción con Whisper en curso, la preparación y las preguntas esperan. Las conversaciones se guardan en la biblioteca.
 
-La primera vez que se abre la biblioteca con esta versión se actualiza su formato y las versiones anteriores ya no podrán abrirla: conviene respaldar `datos/biblioteca` antes.
-
 La primera respuesta puede tardar mientras Ollama carga los modelos.
+
+### Vocabulario
+
+Guarda los nombres y las palabras que Whisper suele escribir mal. La lista se usa de dos formas:
+
+- **Como pista:** se envía a Whisper en cada transcripción nueva, también en Subtitular video. Ayuda, pero no garantiza el resultado. Se envían las palabras más recientes, hasta 600 caracteres.
+- **Para corregir:** busca en las transcripciones guardadas las palabras que suenan igual o parecido y muestra cada frase donde aparecen. Puedes escuchar el momento, aprobar, rechazar o dejar fuera algunas frases. Nada cambia hasta pulsar **Aplicar**.
+
+Si el error suena muy distinto, indica también cómo aparece escrito. Al aplicar cambian el texto, la búsqueda y las descargas; el audio y los tiempos de los segmentos, no. Los cambios aplicados no se pueden deshacer. Los subtítulos ya creados se corrigen en su propio editor.
 
 ## Usar desde otro dispositivo de la red local
 

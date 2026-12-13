@@ -29,6 +29,7 @@ import { createImagesTool } from './features/images/images-tool.js';
 import { createTranscribeTool } from './features/transcribe/transcribe-tool.js';
 import { collectTranscribeOptions, TRANSCRIBE_MODELS } from './features/transcribe/transcription.js';
 import { createSubtitlesView } from './features/subtitles/subtitles-view.js';
+import { createVocabularyView } from './features/vocabulary/vocabulary-view.js';
 import { CONVERT_TOOLS, KIND_TOOLS, kindOfTool, readConvertKind, writeConvertKind } from './features/convert/convert-kind.js';
 import { audioActionLabel, collectConvertAudioOptions, validateAudioFiles } from './features/convert/audio-convert.js';
 import { collectConvertVideoOptions, validateVideoFile } from './features/convert/video-convert.js';
@@ -132,6 +133,11 @@ const SUBTITLES_INFO = {
   intro: 'Transcribe un clip, corrige los subtítulos mirándolo y quémalos en la imagen.'
 };
 
+const VOCABULARY_INFO = {
+  heading: 'Vocabulario',
+  intro: 'Enseña a la app cómo se escriben tus nombres y corrige los que ya transcribió.'
+};
+
 const localStore = (() => { try { return localStorage; } catch { return null; } })();
 
 const state = {
@@ -158,6 +164,8 @@ const toolsView = document.querySelector('#tools-view');
 const libraryRoot = document.querySelector('#library-view');
 const subtitlesNav = document.querySelector('[data-subtitles-nav]');
 const subtitlesRoot = document.querySelector('#subtitles-view');
+const vocabularyNav = document.querySelector('[data-vocabulary-nav]');
+const vocabularyRoot = document.querySelector('#vocabulary-view');
 const forms = new Map([...document.querySelectorAll('[data-tool-form]')].map(form => [form.dataset.toolForm, form]));
 const imagesTool = createImagesTool({ form: forms.get('images') });
 const audioControls = createAudioControls({ form: forms.get('audio'), clock, formatBytes });
@@ -262,6 +270,7 @@ const libraryView = createLibraryView({
   menu: document.querySelector('#library-menu'),
   iconPopover: document.querySelector('#library-icon-popover')
 });
+const vocabularyView = createVocabularyView({ root: vocabularyRoot, audio: document.querySelector('#vocabulary-audio') });
 const librarySave = createLibrarySave({ onOpen: target => showLibrary(target) });
 
 let pickingFile = false;
@@ -698,13 +707,15 @@ function render() {
   const active = state.activeJob;
   const inLibrary = state.view === 'library';
   const inSubtitles = state.view === 'subtitles';
+  const inVocabulary = state.view === 'vocabulary';
   const inTools = state.view === 'tools';
-  const info = inLibrary ? LIBRARY_INFO : inSubtitles ? SUBTITLES_INFO : TOOL_INFO[tool];
+  const info = inLibrary ? LIBRARY_INFO : inSubtitles ? SUBTITLES_INFO : inVocabulary ? VOCABULARY_INFO : TOOL_INFO[tool];
   document.querySelector('#page-heading').textContent = info.heading;
   document.querySelector('#page-intro').textContent = info.intro;
   toolsView.hidden = !inTools;
   libraryRoot.hidden = !inLibrary;
   subtitlesRoot.hidden = !inSubtitles;
+  vocabularyRoot.hidden = !inVocabulary;
   navButtons.forEach(button => {
     const current = button.dataset.tool === 'convert' ? CONVERT_TOOLS.has(tool) : button.dataset.tool === 'speed' ? SPEED_TOOLS.has(tool) : button.dataset.tool === tool;
     if (inTools && current) button.setAttribute('aria-current', 'page');
@@ -714,6 +725,8 @@ function render() {
   else libraryNav.removeAttribute('aria-current');
   if (inSubtitles) subtitlesNav.setAttribute('aria-current', 'page');
   else subtitlesNav.removeAttribute('aria-current');
+  if (inVocabulary) vocabularyNav.setAttribute('aria-current', 'page');
+  else vocabularyNav.removeAttribute('aria-current');
   forms.forEach((form, key) => {
     form.classList.toggle('is-hidden', key !== tool);
     const feedback = form.querySelector('.form-feedback');
@@ -778,6 +791,7 @@ function setActiveTool(tool) {
   state.view = 'tools';
   libraryView.hide();
   subtitlesView.hide();
+  vocabularyView.hide();
   render();
   if (cameFromLibrary && tool === 'transcribe') librarySave.refresh();
 }
@@ -788,6 +802,7 @@ function showLibrary(target = null) {
   speedAudioPlayer.pause();
   state.view = 'library';
   subtitlesView.hide();
+  vocabularyView.hide();
   render();
   if (target) libraryView.open(target);
   else libraryView.show();
@@ -799,8 +814,20 @@ function showSubtitles() {
   speedAudioPlayer.pause();
   state.view = 'subtitles';
   libraryView.hide();
+  vocabularyView.hide();
   render();
   subtitlesView.show();
+}
+
+function showVocabulary() {
+  transcribeTool.pause();
+  audioBatch.stop();
+  speedAudioPlayer.pause();
+  state.view = 'vocabulary';
+  libraryView.hide();
+  subtitlesView.hide();
+  render();
+  vocabularyView.show();
 }
 
 function validateMediaFile(tool, file) {
@@ -1211,6 +1238,7 @@ document.querySelectorAll('[data-speed-kind]').forEach(group => {
 });
 libraryNav.addEventListener('click', () => showLibrary());
 subtitlesNav.addEventListener('click', showSubtitles);
+vocabularyNav.addEventListener('click', showVocabulary);
 jobCancelButton.addEventListener('click', cancelActiveJob);
 
 document.querySelectorAll('[data-choose]').forEach(button => {
