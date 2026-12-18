@@ -16,6 +16,7 @@ import { createSpeedControls } from './features/media/speed-controls.js';
 import { AUDIO_EXTENSION_MESSAGE, audioExtension, audioFormatLabel, collectSpeedAudioOptions, collectSpeedOptions, estimateTrimAudioBytes } from './features/media/speed-options.js';
 import { videoFormatName } from './features/media/video-output.js';
 import { SPEED_KIND_TOOLS, SPEED_TOOLS, readSpeedKind, speedKindOfTool, writeSpeedKind } from './features/media/speed-kind.js';
+import { TRIM_KIND_TOOLS, TRIM_TOOLS, readTrimKind, trimKindOfTool, writeTrimKind } from './features/media/trim-kind.js';
 import { createSpeedAudioPlayer } from './features/media/speed-audio-player.js';
 import { clock } from './shared/time.js';
 import { isRemoteClient, uploadsOnAdd } from './shared/client-mode.js';
@@ -75,8 +76,8 @@ const TOOL_INFO = {
     format: options => (options.format ?? 'mp3').toUpperCase()
   },
   trim: {
-    label: 'Recortar video',
-    heading: 'Recortar video',
+    label: 'Recortar',
+    heading: 'Recortar',
     intro: 'Marca un tramo para conservarlo o eliminarlo y guarda el video en su mismo formato.',
     action: 'Recortar video',
     progressLabel: 'Recortando video',
@@ -107,8 +108,8 @@ const TOOL_INFO = {
     format: options => options.format ? options.format.toUpperCase() : 'Audio'
   },
   trim_audio: {
-    label: 'Recortar audio',
-    heading: 'Recortar audio',
+    label: 'Recortar',
+    heading: 'Recortar',
     intro: 'Marca un tramo para conservarlo o eliminarlo y guarda el audio en su mismo formato.',
     action: 'Recortar audio',
     progressLabel: 'Recortando audio',
@@ -717,7 +718,7 @@ function render() {
   subtitlesRoot.hidden = !inSubtitles;
   vocabularyRoot.hidden = !inVocabulary;
   navButtons.forEach(button => {
-    const current = button.dataset.tool === 'convert' ? CONVERT_TOOLS.has(tool) : button.dataset.tool === 'speed' ? SPEED_TOOLS.has(tool) : button.dataset.tool === tool;
+    const current = button.dataset.tool === 'convert' ? CONVERT_TOOLS.has(tool) : button.dataset.tool === 'speed' ? SPEED_TOOLS.has(tool) : button.dataset.tool === 'trim' ? TRIM_TOOLS.has(tool) : button.dataset.tool === tool;
     if (inTools && current) button.setAttribute('aria-current', 'page');
     else button.removeAttribute('aria-current');
   });
@@ -1210,7 +1211,8 @@ async function cancelActiveJob() {
 navButtons.forEach(button => button.addEventListener('click', () => {
   setActiveTool(button.dataset.tool === 'convert'
     ? KIND_TOOLS[readConvertKind(localStore)]
-    : button.dataset.tool === 'speed' ? SPEED_KIND_TOOLS[readSpeedKind(localStore)] : button.dataset.tool);
+    : button.dataset.tool === 'speed' ? SPEED_KIND_TOOLS[readSpeedKind(localStore)]
+    : button.dataset.tool === 'trim' ? TRIM_KIND_TOOLS[readTrimKind(localStore)] : button.dataset.tool);
 }));
 
 document.querySelectorAll('[data-convert-kind]').forEach(group => {
@@ -1234,6 +1236,18 @@ document.querySelectorAll('[data-speed-kind]').forEach(group => {
     writeSpeedKind(localStore, kind);
     setActiveTool(SPEED_KIND_TOOLS[kind]);
     forms.get(SPEED_KIND_TOOLS[kind]).querySelector(`[data-speed-kind] input[value="${kind}"]`).focus();
+  });
+});
+document.querySelectorAll('[data-trim-kind]').forEach(group => {
+  const ownKind = trimKindOfTool(group.closest('[data-tool-form]').dataset.toolForm);
+  group.addEventListener('change', event => {
+    const kind = event.target.value;
+    group.querySelector(`input[value="${ownKind}"]`).checked = true;
+    if (kind === ownKind) return;
+    previewControllers.get(TRIM_KIND_TOOLS[ownKind]).element.pause();
+    writeTrimKind(localStore, kind);
+    setActiveTool(TRIM_KIND_TOOLS[kind]);
+    forms.get(TRIM_KIND_TOOLS[kind]).querySelector(`[data-trim-kind] input[value="${kind}"]`).focus();
   });
 });
 libraryNav.addEventListener('click', () => showLibrary());
