@@ -147,7 +147,9 @@ class Indexer:
                 embeddings = self._client.embed(self._model, [embed_text(title, chunk.text) for chunk in batch])
                 vectors.extend(pack_vector(vector) for vector in embeddings)
                 self._update_progress(done=len(vectors))
-            self._library.replace_chunks(str(transcript["id"]), self._model, chunks, vectors)
+            self._library.replace_chunks(
+                str(transcript["id"]), self._model, chunks, vectors, int(transcript["text_revision"])
+            )
         finally:
             self._set_progress(None)
         self._internal_failures.pop((INDEX_STAGE, pending[0]), None)
@@ -182,7 +184,9 @@ class Indexer:
         )
         try:
             summary = summarize_transcript(str(transcript["title"]), sections, self._ask_summary, self._advance)
-            self._library.save_summary(transcript_id, self._summary_model, SUMMARY_VERSION, summary)
+            self._library.save_summary(
+                transcript_id, self._summary_model, SUMMARY_VERSION, summary, int(transcript["text_revision"])
+            )
         except _Stopped:
             return False
         finally:

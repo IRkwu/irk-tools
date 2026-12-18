@@ -9,6 +9,7 @@
   <link rel="stylesheet" href="/static/src/styles/base.css">
   <link rel="stylesheet" href="/static/src/features/library/library.css">
   <link rel="stylesheet" href="/static/src/features/subtitles/subtitles.css">
+  <link rel="stylesheet" href="/static/src/features/vocabulary/vocabulary.css">
 </head>
 <body>
   <div class="shell">
@@ -45,6 +46,9 @@
       <nav class="tool-nav" aria-label="Biblioteca">
         <button class="nav-button" type="button" data-library-nav>
           <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h6v16H4zM10 4h5v16h-5z"/><path d="m16 5 4-1 2 15-4 1z"/></svg>Catálogos
+        </button>
+        <button class="nav-button" type="button" data-vocabulary-nav>
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16M4 10h9M4 15h6"/><path d="m13 17 3 3 5-6"/></svg>Vocabulario
         </button>
       </nav>
     </aside>
@@ -855,9 +859,11 @@
       </div>
       <section class="panel library-view" id="library-view" aria-label="Biblioteca de transcripciones" hidden></section>
       <div id="subtitles-view" hidden></div>
+      <div class="work-area vocabulary-view" id="vocabulary-view" hidden></div>
       <dialog class="app-dialog" id="subtitles-dialog" aria-labelledby="subtitles-dialog-title" aria-describedby="subtitles-dialog-lead"></dialog>
       <div class="library-menu" id="subtitles-menu" role="menu" popover="auto"></div>
       <audio id="library-audio" preload="metadata"></audio>
+      <audio id="vocabulary-audio" preload="metadata"></audio>
       <div class="library-menu" id="library-menu" role="menu" popover="auto"></div>
       <div class="icon-popover" id="library-icon-popover" role="dialog" aria-label="Elegir ícono" popover="auto"></div>
       <dialog class="library-dialog" id="library-confirm" aria-labelledby="library-confirm-title" aria-describedby="library-confirm-text">

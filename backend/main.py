@@ -46,6 +46,7 @@ from .library.indexer import Indexer
 from .library.ollama import OllamaClient
 from .library.store import Library, LibraryError
 from .library.router import router as library_router
+from .library.vocabulary import hint as vocabulary_hint
 from .subtitles.router import router as subtitles_router
 from .subtitles.store import ProjectError, SubtitleProjects
 from .tools.mp4_to_mp3.service import extract_audio
@@ -517,6 +518,16 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.add_middleware(UploadGuardMiddleware, chunk_limit=limits.upload_chunk_bytes)
     app.add_middleware(AccessGuardMiddleware, settings=limits)
 
+    def current_hotwords() -> str:
+        library: Library | None = app.state.library
+        if library is None:
+            return ""
+        try:
+            return vocabulary_hint(library)
+        except (sqlite3.Error, OSError):
+            logger.exception("No se pudo leer el vocabulario.")
+            return ""
+
     def run_transcription(
         job_id: str,
         source: Path,
@@ -536,6 +547,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             register_cancel=lambda callback: manager.set_cancel_callback(
                 job_id, callback
             ),
+            hotwords=current_hotwords(),
         )
 
     def subtitle_transcriber():

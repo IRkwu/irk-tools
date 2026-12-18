@@ -252,7 +252,8 @@ export function createSubtitlesView({ root, dialog, menu, remote, storage, model
 
   return {
     show() {
-      if (!screen) refresh();
+      if (screen) screen.recheck?.();
+      else refresh();
     },
     hide() {
       screen?.pause();

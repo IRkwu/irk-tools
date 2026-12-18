@@ -59,6 +59,7 @@ export function createLibraryView({ root, audio, dialog, menu, iconPopover }) {
   };
   let docsToken = 0;
   let docToken = 0;
+  let docIsStale = false;
   let searchTimer = 0;
   let renderingDocs = false;
   let drag = null;
@@ -451,6 +452,8 @@ export function createLibraryView({ root, audio, dialog, menu, iconPopover }) {
     syncResizer();
   }
 
+  const openDocIsCurrent = () => state.doc?.id === state.docId && !docIsStale;
+
   async function loadDoc() {
     const token = ++docToken;
     if (!state.docId) {
@@ -458,7 +461,7 @@ export function createLibraryView({ root, audio, dialog, menu, iconPopover }) {
       renderDetail();
       return;
     }
-    if (state.doc?.id === state.docId) return;
+    if (openDocIsCurrent()) return;
     let doc;
     try {
       doc = await api.fetchTranscript(state.docId);
@@ -470,6 +473,7 @@ export function createLibraryView({ root, audio, dialog, menu, iconPopover }) {
     }
     if (token !== docToken) return;
     state.doc = doc;
+    docIsStale = false;
     state.renaming = false;
     renderDetail();
   }
@@ -487,6 +491,8 @@ export function createLibraryView({ root, audio, dialog, menu, iconPopover }) {
     const data = await api.listTranscripts(state.catalogId, state.query);
     if (token !== docsToken) return;
     state.docs = data.transcripts;
+    const listed = state.docs.find(doc => doc.id === state.doc?.id);
+    if (listed) docIsStale = listed.text_revision !== state.doc.text_revision;
     if (!state.query.trim() && !state.docs.some(doc => doc.id === state.docId)) {
       state.docId = state.docs[0]?.id ?? null;
       pendingSeek = null;
@@ -623,7 +629,7 @@ export function createLibraryView({ root, audio, dialog, menu, iconPopover }) {
     state.pane = 'detail';
     applyLayout();
     keepFocus(renderDocs);
-    if (state.doc?.id === state.docId) {
+    if (openDocIsCurrent()) {
       docToken += 1;
       renderDetail();
     } else await loadDoc();
@@ -877,7 +883,7 @@ export function createLibraryView({ root, audio, dialog, menu, iconPopover }) {
       pendingSeek = start;
       applyLayout();
       keepFocus(renderDocs);
-      if (state.doc?.id === transcriptId) {
+      if (openDocIsCurrent()) {
         docToken += 1;
         renderDetail();
       } else {
@@ -1235,7 +1241,12 @@ export function createLibraryView({ root, audio, dialog, menu, iconPopover }) {
   applyLayout();
 
   return {
-    show: () => run(reload),
+    show() {
+      docsToken += 1;
+      docToken += 1;
+      docIsStale = true;
+      return run(reload);
+    },
     hide() {
       iconPicker.close();
       askPanel.hide();

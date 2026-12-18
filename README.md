@@ -82,6 +82,7 @@ Cada transcripción puede durar hasta 6 horas. Los resultados que no se guardan 
 Transcribe un clip de hasta 30 minutos con Whisper, permite corregir los subtítulos mirando el video y entrega un MP4 con los subtítulos quemados.
 
 - **Editor:** texto, inicio y fin de cada subtítulo, añadir, partir, unir y eliminar. En los tiempos, ↑ y ↓ cambian el dígito del cursor. Ctrl+Z deshace y Ctrl+Y rehace cualquier cambio. Los cortes pueden ser de 1, hasta 3 o hasta 6 palabras. La coma o el punto al final de un subtítulo no se muestran.
+- **Vocabulario:** al abrir un proyecto, el editor propone cambiar las palabras que suenan como las de tu lista. Puedes escuchar el momento, cambiarlas o rechazarlas; Ctrl+Z deshace el cambio.
 - **Formato:** original, vertical (1080 × 1920) u horizontal (1920 × 1080). El video se mueve y se acerca dentro del cuadro, y lo que no cubre se rellena con el mismo video desenfocado.
 - **Estilo:** cuatro estilos rápidos y ajustes de fuente, tamaño, colores, contorno, sombra, caja y posición, con la palabra que se dice resaltada. Cada subtítulo puede tener su propio color de resaltado; Ctrl + clic o Mayús + clic seleccionan varios para cambiarlo a la vez. Un proyecto nuevo empieza con el último estilo usado.
 - **Proyectos:** cada video queda guardado para retomarlo. Si se elige con «Seleccionar archivo» se usa desde su carpeta; si se arrastra o se sube desde otro dispositivo, se guarda una copia. Si el video se movió, «Buscar video…» lo vuelve a enlazar.
@@ -101,6 +102,8 @@ Los catálogos forman una biblioteca permanente para ordenar las transcripciones
 
 La biblioteca se guarda en `datos/biblioteca`, dentro del repositorio e ignorada por git. Para usar otra ubicación, copia `.env.example` como `.env` y define `TOOLS_LIBRARY_DIR` con una ruta absoluta o con una ruta relativa dentro de `datos/` (por ejemplo, `datos/mi-biblioteca`), para que git la ignore.
 
+La primera vez que se abre la biblioteca con esta versión se actualiza su formato y las versiones anteriores ya no podrán abrirla: conviene respaldar `datos/biblioteca` antes.
+
 ### Preguntar con Ollama
 
 Preguntar usa [Ollama](https://ollama.com) en este equipo y viene desactivado. Para activarlo, en `.env`:
@@ -112,9 +115,16 @@ Preguntar usa [Ollama](https://ollama.com) en este equipo y viene desactivado. P
 
 Ambos modelos deben estar instalados (`ollama pull qwen3.5:4b` y `ollama pull qwen3-embedding:0.6b`). Al arrancar, irk-tools prepara en segundo plano las transcripciones guardadas: primero la búsqueda y después un resumen de cada una para las preguntas generales (alrededor de 1 min por hora de audio, una sola vez); mientras haya una transcripción con Whisper en curso, la preparación y las preguntas esperan. Las conversaciones se guardan en la biblioteca.
 
-La primera vez que se abre la biblioteca con esta versión se actualiza su formato y las versiones anteriores ya no podrán abrirla: conviene respaldar `datos/biblioteca` antes.
-
 La primera respuesta puede tardar mientras Ollama carga los modelos.
+
+### Vocabulario
+
+Guarda los nombres y las palabras que Whisper suele escribir mal. La lista se usa de dos formas:
+
+- **Como pista:** se envía a Whisper en cada transcripción nueva, también en Subtitular video. Ayuda, pero no garantiza el resultado. Se envían las palabras más recientes, hasta 600 caracteres.
+- **Para corregir:** busca en las transcripciones guardadas las palabras que suenan igual o parecido y muestra cada frase donde aparecen. Puedes escuchar el momento, aprobar, rechazar o dejar fuera algunas frases. Nada cambia hasta pulsar **Aplicar**.
+
+Si el error suena muy distinto, indica también cómo aparece escrito. Al aplicar cambian el texto, la búsqueda y las descargas; el audio y los tiempos de los segmentos, no. Los cambios aplicados no se pueden deshacer. Los proyectos de Subtitular video se revisan en su propio editor.
 
 ## Usar desde otro dispositivo de la red local
 

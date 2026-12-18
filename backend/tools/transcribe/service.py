@@ -221,6 +221,7 @@ def transcribe_audio(
     on_progress: Callable[[float], None] = lambda _progress: None,
     on_segment: Callable[[Segment], None] = lambda _segment: None,
     register_cancel: Callable[[Callable[[], None]], None] = lambda _cancel: None,
+    hotwords: str = "",
 ) -> Result:
     limits = settings or Settings()
     command = launcher_command()
@@ -249,6 +250,7 @@ def transcribe_audio(
                 "language": None if options.language == "auto" else options.language,
                 "skip_silence": options.skip_silence,
                 "device": options.device,
+                **({"hotwords": hotwords} if hotwords else {}),
             },
             ensure_ascii=False,
         ),
