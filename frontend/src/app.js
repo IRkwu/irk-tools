@@ -807,10 +807,18 @@ function rememberKind(tool) {
   writeTrimKind(localStore, trimKindOfTool(tool));
 }
 
-function applyRoute(pathname) {
-  const route = parseRoute(pathname) ?? { view: 'tools', group: 'convert' };
+function replacingRoute(show) {
   routeMode = 'replace';
   try {
+    show();
+  } finally {
+    routeMode = 'push';
+  }
+}
+
+function applyRoute(pathname) {
+  const route = parseRoute(pathname) ?? { view: 'tools', group: 'convert' };
+  replacingRoute(() => {
     if (route.view === 'library') showLibrary();
     else if (route.view === 'subtitles') showSubtitles();
     else if (route.view === 'vocabulary') showVocabulary();
@@ -819,9 +827,7 @@ function applyRoute(pathname) {
       rememberKind(tool);
       setActiveTool(tool);
     }
-  } finally {
-    routeMode = 'push';
-  }
+  });
 }
 
 function setActiveTool(tool) {
@@ -1227,7 +1233,7 @@ async function resumeJob() {
   state[job.tool].error = '';
   jobProgress.begin(TOOL_INFO[job.tool].progressLabel, 'Retomando el trabajo.');
   jobProgress.update(job.progress ?? 0, job.progress_detail);
-  setActiveTool(job.tool);
+  replacingRoute(() => setActiveTool(job.tool));
   try {
     await followJob(operation);
   } catch (error) {
@@ -1546,5 +1552,5 @@ window.addEventListener('popstate', () => applyRoute(location.pathname));
 applyRoute(location.pathname);
 resumeJob();
 subtitlesView.resume().then(resumed => {
-  if (resumed) showSubtitles();
+  if (resumed) replacingRoute(showSubtitles);
 });
