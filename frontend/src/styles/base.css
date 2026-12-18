@@ -246,6 +246,7 @@ html.is-changing-theme, html.is-changing-theme *, html.is-changing-theme *::befo
 .icon { width: 19px; height: 19px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
 .dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: #80985e; margin-right: 8px; }
 .main { align-self: start; width: 100%; min-width: 0; padding: 26px 26px 36px; }
+[data-loading] .main { visibility: hidden; }
 .topbar-actions { display: flex; align-items: center; gap: 8px; }
 .settings-button { display: inline-flex; align-items: center; gap: 7px; min-height: 44px; padding: 0 13px; border: 1px solid var(--line); border-radius: 9px; background: var(--surface); color: var(--accent-text); font-size: 12px; font-weight: 650; cursor: pointer; }
 .settings-button:hover { background: var(--surface-selected); }

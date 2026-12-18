@@ -1550,6 +1550,7 @@ renderFileList('convert_audio');
 renderFileList('convert_video');
 window.addEventListener('popstate', () => applyRoute(location.pathname));
 applyRoute(location.pathname);
+document.documentElement.removeAttribute('data-loading');
 resumeJob();
 subtitlesView.resume().then(resumed => {
   if (resumed) replacingRoute(showSubtitles);
