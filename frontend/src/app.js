@@ -20,6 +20,7 @@ import { SPEED_KIND_TOOLS, SPEED_TOOLS, readSpeedKind, speedKindOfTool, writeSpe
 import { TRIM_KIND_TOOLS, TRIM_TOOLS, readTrimKind, trimKindOfTool, writeTrimKind } from './features/media/trim-kind.js';
 import { createSpeedAudioPlayer } from './features/media/speed-audio-player.js';
 import { clock } from './shared/time.js';
+import { parseRoute, routeFor } from './shared/routes.js';
 import { isRemoteClient, uploadsOnAdd } from './shared/client-mode.js';
 import { uploadInChunks } from './shared/chunked-upload.js';
 import { REMOTE_HINTS, UPLOAD_WAIT_MESSAGE, hintId, uploadMeta } from './shared/remote-texts.js';
@@ -786,6 +787,43 @@ function render() {
   renderSummary();
 }
 
+const GROUP_TOOLS = {
+  convert: () => KIND_TOOLS[readConvertKind(localStore)],
+  trim: () => TRIM_KIND_TOOLS[readTrimKind(localStore)],
+  speed: () => SPEED_KIND_TOOLS[readSpeedKind(localStore)]
+};
+let routeMode = 'push';
+
+function syncRoute() {
+  const path = routeFor(state.view, state.activeTool);
+  if (!path || location.pathname === path) return;
+  if (routeMode === 'replace') history.replaceState(null, '', path);
+  else history.pushState(null, '', path);
+}
+
+function rememberKind(tool) {
+  writeConvertKind(localStore, kindOfTool(tool));
+  writeSpeedKind(localStore, speedKindOfTool(tool));
+  writeTrimKind(localStore, trimKindOfTool(tool));
+}
+
+function applyRoute(pathname) {
+  const route = parseRoute(pathname) ?? { view: 'tools', group: 'convert' };
+  routeMode = 'replace';
+  try {
+    if (route.view === 'library') showLibrary();
+    else if (route.view === 'subtitles') showSubtitles();
+    else if (route.view === 'vocabulary') showVocabulary();
+    else {
+      const tool = route.tool ?? GROUP_TOOLS[route.group]();
+      rememberKind(tool);
+      setActiveTool(tool);
+    }
+  } finally {
+    routeMode = 'push';
+  }
+}
+
 function setActiveTool(tool) {
   if (!TOOL_INFO[tool]) return;
   const cameFromLibrary = state.view === 'library';
@@ -798,6 +836,7 @@ function setActiveTool(tool) {
   vocabularyView.hide();
   render();
   if (cameFromLibrary && tool === 'transcribe') librarySave.refresh();
+  syncRoute();
 }
 
 function showLibrary(target = null) {
@@ -810,6 +849,7 @@ function showLibrary(target = null) {
   render();
   if (target) libraryView.open(target);
   else libraryView.show();
+  syncRoute();
 }
 
 function showSubtitles() {
@@ -821,6 +861,7 @@ function showSubtitles() {
   vocabularyView.hide();
   render();
   subtitlesView.show();
+  syncRoute();
 }
 
 function showVocabulary() {
@@ -832,6 +873,7 @@ function showVocabulary() {
   subtitlesView.hide();
   render();
   vocabularyView.show();
+  syncRoute();
 }
 
 function validateMediaFile(tool, file) {
@@ -1500,7 +1542,8 @@ renderFileList('trim_audio');
 renderFileList('transcribe');
 renderFileList('convert_audio');
 renderFileList('convert_video');
-render();
+window.addEventListener('popstate', () => applyRoute(location.pathname));
+applyRoute(location.pathname);
 resumeJob();
 subtitlesView.resume().then(resumed => {
   if (resumed) showSubtitles();
