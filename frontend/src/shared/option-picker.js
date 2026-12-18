@@ -63,7 +63,8 @@ export function createOptionPicker({ root, options, inputName, idPrefix, meters 
   const list = root.querySelector('.model-picker-list');
   let active = 0;
 
-  const current = () => options.find(option => option.id === input.value) ?? options[0];
+  const fallback = options.find(option => option.id === input.value) ?? options[0];
+  const current = () => options.find(option => option.id === input.value) ?? fallback;
 
   const hasMeters = meters.length > 0;
   const leadOf = option => (lead ? [lead(option)] : []);
@@ -151,6 +152,10 @@ export function createOptionPicker({ root, options, inputName, idPrefix, meters 
     }, true);
   }
 
+  input.addEventListener('change', () => {
+    if (!options.some(option => option.id === input.value)) input.value = fallback.id;
+    renderButton();
+  });
   renderButton();
   return {
     current,

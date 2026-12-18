@@ -1,6 +1,7 @@
 import { fetchJob, pickLocalFile } from '../../shared/api.js';
 import { DROP_BLOCKED_MESSAGE } from '../../shared/drop-settings.js';
 import { el } from '../../shared/dom.js';
+import { readSavedOptions, saveOptions } from '../../shared/remembered-options.js';
 import { uploadMeta } from '../../shared/remote-texts.js';
 import { createDialogs } from './dialogs.js';
 import { createEditorView } from './editor-view.js';
@@ -14,7 +15,7 @@ import { createUploadSource, pickedSource } from './video-source.js';
 
 const VIDEO_TYPES = '.mp4,.m4v,.mov,.mkv,.webm,.avi,video/*';
 
-export function createSubtitlesView({ root, dialog, menu, remote, storage, models, formatBytes, validateVideo, dropChoice }) {
+export function createSubtitlesView({ root, dialog, menu, remote, storage, optionsStorage, models, formatBytes, validateVideo, dropChoice }) {
   const memory = createJobMemory(storage);
   const dialogs = createDialogs({ dialog, menu });
   const fileInput = el('input', { class: 'visually-hidden', type: 'file', accept: VIDEO_TYPES, tabindex: -1, 'aria-label': 'Seleccionar un video' });
@@ -102,6 +103,8 @@ export function createSubtitlesView({ root, dialog, menu, remote, storage, model
       formatBytes,
       memory,
       jobId,
+      saved: readSavedOptions(optionsStorage, 'subtitles'),
+      onOptions: values => saveOptions(optionsStorage, 'subtitles', values),
       onChange: text => showProjects(text),
       onCreated: project => edit(project).catch(error => showProjects(message(error)))
     }));
