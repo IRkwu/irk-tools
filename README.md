@@ -36,15 +36,16 @@ Convierte un video MP4, M4V, MOV, MKV, WebM o AVI a MP4, WebM, MOV o MKV.
 
 Extrae la primera pista de audio de un video MP4, M4V, MOV, MKV, WebM o AVI y la guarda como MP3, M4A, OPUS, FLAC o WAV. MP3 ofrece calidad alta variable (VBR), 320 kbps o 192 kbps; M4A, 256, 192 o 128 kbps; OPUS, 128, 96 o 48 kbps. FLAC y WAV no tienen calidad que elegir. Acepta archivos de hasta 75 GiB.
 
-### Recortar video
+### Recortar
 
-Guarda un fragmento de un video MP4, M4V, MOV, MKV, WebM o AVI a partir de un inicio y un fin, escritos en segundos o como `HH:MM:SS.mmm`. Antes de procesarlo se puede reproducir la selección.
+Corta un fragmento de un video o un audio a partir de un inicio y un fin, escritos en segundos o como `HH:MM:SS.mmm`, y lo guarda en el mismo formato que el original. Antes de procesarlo se puede reproducir la selección.
 
-El resultado se recodifica en el mismo formato que el original: H.264 y AAC en MP4, M4V, MOV y MKV; VP9 y Opus en WebM; H.264 y MP3 en AVI. Esto hace que el corte sea preciso y compatible, aunque tarda más que copiar el video sin recodificar. Acepta archivos de hasta 75 GiB.
+- **Videos:** MP4, M4V, MOV, MKV, WebM o AVI, de hasta 75 GiB. Se recodifica con H.264 y AAC en MP4, M4V, MOV y MKV; VP9 y Opus en WebM; H.264 y MP3 en AVI. Esto hace que el corte sea preciso y compatible, aunque tarda más que copiar el video sin recodificar.
+- **Audios:** MP3, WAV, M4A, FLAC, OGG, OPUS o AAC, de hasta 5 GiB. Se recodifica en el mismo formato.
 
 ### Comprimir video
 
-Reduce el peso de un video MP4, M4V, MOV, MKV, WebM o AVI y lo guarda en el mismo formato que el original, con los mismos códecs que Recortar video.
+Reduce el peso de un video MP4, M4V, MOV, MKV, WebM o AVI y lo guarda en el mismo formato que el original, con los mismos códecs que Recortar en videos.
 
 - **Por calidad:** alta, media (recomendada) o baja. El peso final depende del contenido del video.
 - **Por tamaño:** se indica el tamaño objetivo y el video se codifica en dos pasadas para no superarlo.
@@ -59,10 +60,6 @@ Acelera o ralentiza un video o un audio entre 0,25× y 4× y lo guarda en el mis
 
 - **Videos:** MP4, M4V, MOV, MKV, WebM o AVI, de hasta 75 GiB. El audio puede conservar el tono, seguir la velocidad (más agudo o más grave) o quitarse.
 - **Audios:** MP3, WAV, M4A, FLAC, OGG, OPUS o AAC, de hasta 5 GiB. El audio puede conservar el tono o seguir la velocidad.
-
-### Recortar audio
-
-Guarda un fragmento de un archivo MP3, WAV, M4A, FLAC, OGG, OPUS o AAC, con el mismo formato de tiempos y la misma reproducción previa que el recorte de video. El resultado se recodifica en el mismo formato que el original. Acepta archivos de hasta 5 GiB.
 
 ### Transcribir audio
 
