@@ -37,6 +37,7 @@ from .schemas import (
     TranscriptSave,
     TranscriptUpdate,
     VocabularyApply,
+    VocabularyCheck,
     VocabularyRejection,
     VocabularyWord,
 )
@@ -259,6 +260,12 @@ async def undo_rejection(
 ) -> Response:
     await _call(request, vocabulary.undo_rejection, word_id, found)
     return Response(status_code=204)
+
+
+@router.post("/vocabulary/check")
+async def check_words(request: Request) -> dict[str, object]:
+    payload = await _body(request, VocabularyCheck)
+    return await _call(request, vocabulary.check, payload.words)
 
 
 @router.post("/vocabulary/apply")

@@ -66,24 +66,37 @@ export function recutCues(cues, perCue) {
   });
 }
 
+function spreadWords(texts, start, end) {
+  const total = texts.reduce((sum, item) => sum + item.length + 2, 0);
+  let used = 0;
+  return texts.map(item => {
+    const from = start + (end - start) * used / total;
+    used += item.length + 2;
+    return [item, round(from), round(start + (end - start) * used / total)];
+  });
+}
+
 export function retextCue(cue, text) {
   const texts = tokens(text);
   if (!texts.length) return null;
   const lastWord = cue.words.at(-1)[0];
   if (texts.at(-1) === withoutFinalMark(lastWord)) texts[texts.length - 1] = lastWord;
   if (texts.length === cue.words.length) return { ...cue, words: cue.words.map((word, index) => [texts[index], word[1], word[2]]) };
-  const start = cueStart(cue);
-  const end = cueEnd(cue);
-  const total = texts.reduce((sum, item) => sum + item.length + 2, 0);
-  let used = 0;
-  return {
-    ...cue,
-    words: texts.map(item => {
-      const from = start + (end - start) * used / total;
-      used += item.length + 2;
-      return [item, round(from), round(start + (end - start) * used / total)];
-    })
-  };
+  return { ...cue, words: spreadWords(texts, cueStart(cue), cueEnd(cue)) };
+}
+
+export function correctCues(cues, matches) {
+  const words = cues.flatMap((cue, index) => cue.words.map(word => ({ index, word })));
+  matches.toReversed().forEach(({ first, count, texts }) => {
+    const old = words.slice(first, first + count);
+    const fixed = texts.length === count
+      ? old.map(({ index, word }, place) => ({ index, word: [texts[place], word[1], word[2]] }))
+      : spreadWords(texts, old[0].word[1], old.at(-1).word[2]).map(word => ({ index: old[0].index, word }));
+    words.splice(first, count, ...fixed);
+  });
+  const kept = cues.map(() => []);
+  words.forEach(({ index, word }) => kept[index].push(word));
+  return cues.flatMap((cue, index) => kept[index].length ? [{ ...cue, words: kept[index] }] : []);
 }
 
 function stretchCue(cue, start, end) {

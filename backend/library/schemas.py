@@ -2,7 +2,10 @@ from __future__ import annotations
 
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, FiniteFloat, model_validator
+
+MAX_WORD_LENGTH = 200
+MAX_CHECKED_WORDS = 100_000
 
 
 CatalogIcon = Literal[
@@ -114,6 +117,16 @@ class VocabularyApproval(VocabularyMatch):
 class VocabularyChange(VocabularyRejection):
     approved: list[VocabularyApproval] = Field(min_length=1)
     ignored: list[VocabularyMatch] = Field(default_factory=list)
+
+
+WordText = Annotated[str, Field(min_length=1, max_length=MAX_WORD_LENGTH, pattern=r"^\S+$")]
+Seconds = Annotated[FiniteFloat, Field(ge=0)]
+
+
+class VocabularyCheck(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    words: list[tuple[WordText, Seconds, Seconds]] = Field(max_length=MAX_CHECKED_WORDS)
 
 
 class VocabularyApply(BaseModel):

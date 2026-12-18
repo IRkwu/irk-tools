@@ -1,12 +1,15 @@
 from __future__ import annotations
 
-from collections.abc import Iterable, Sequence
+from bisect import bisect_right
+from collections.abc import Iterable, Iterator, Sequence
+from itertools import accumulate
 import json
 import sqlite3
 from typing import TYPE_CHECKING
 import uuid
 
 from .phonetics import TOKEN, Entry, Hit, Matcher, fold, replace_text, replace_words
+from .schemas import MAX_WORD_LENGTH
 from .store import INVALID_DATA_MESSAGE, NOT_FOUND_MESSAGE, Library, LibraryError, search_text_of, utc_now
 
 if TYPE_CHECKING:
@@ -14,6 +17,7 @@ if TYPE_CHECKING:
 
 MAX_WORDS = 200
 MAX_HINT_LENGTH = 600
+PAUSE_S = 0.5
 HINT_SEPARATOR = ", "
 DUPLICATE_WORD_MESSAGE = "Esa palabra ya está en la lista."
 FULL_MESSAGE = f"Llegaste al máximo de {MAX_WORDS} palabras."
@@ -23,6 +27,10 @@ SAME_VARIANT_MESSAGE = "El error y la palabra son iguales."
 def _entries(connection: sqlite3.Connection) -> list[Entry]:
     rows = connection.execute("SELECT id, text, variant FROM vocabulary ORDER BY created_at DESC, rowid DESC")
     return [Entry(row["id"], row["text"], row["variant"]) for row in rows]
+
+
+def _rejected(connection: sqlite3.Connection) -> set[tuple[str, str]]:
+    return {tuple(row) for row in connection.execute("SELECT word_id, found_key FROM vocabulary_rejections")}
 
 
 def _hint(entries: Iterable[Entry]) -> tuple[str, bool]:
@@ -103,6 +111,17 @@ def _parts(text: str, hits: Sequence[Hit]) -> list[dict[str, object]]:
     return [part for part in parts if part["text"]]
 
 
+def _correction(corrections: dict[tuple[str, str], dict[str, object]], hit: Hit) -> dict[str, object]:
+    return corrections.setdefault(
+        (hit.word_id, hit.found),
+        {"word_id": hit.word_id, "found": hit.found, "text": hit.text, "reason": hit.reason, "matches": []},
+    )
+
+
+def _by_frequency(corrections: dict[tuple[str, str], dict[str, object]]) -> list[dict[str, object]]:
+    return sorted(corrections.values(), key=lambda item: -len(item["matches"]))
+
+
 def review(library: Library, catalog: str) -> dict[str, object]:
     with library.read() as connection:
         condition, parameters = "1", ()
@@ -111,7 +130,7 @@ def review(library: Library, catalog: str) -> dict[str, object]:
             library.require_catalog(connection, catalog_id)
             condition, parameters = "transcripts.catalog_id IS ?", (catalog_id,)
         matcher = Matcher(_entries(connection))
-        rejected = {tuple(row) for row in connection.execute("SELECT word_id, found_key FROM vocabulary_rejections")}
+        rejected = _rejected(connection)
         ignored = {
             tuple(row)
             for row in connection.execute(
@@ -138,11 +157,7 @@ def review(library: Library, catalog: str) -> dict[str, object]:
             audio[transcript_id] = library.audio_path(transcript_id).is_file()
         for pair in dict.fromkeys((hit.word_id, hit.found) for hit in hits):
             own = [hit for hit in hits if (hit.word_id, hit.found) == pair]
-            correction = corrections.setdefault(
-                pair,
-                {"word_id": pair[0], "found": pair[1], "text": own[0].text, "reason": own[0].reason, "matches": []},
-            )
-            correction["matches"].append(
+            _correction(corrections, own[0])["matches"].append(
                 {
                     "transcript_id": transcript_id,
                     "title": row["title"],
@@ -154,8 +169,37 @@ def review(library: Library, catalog: str) -> dict[str, object]:
                     "audio": audio[transcript_id],
                 }
             )
-    ordered = sorted(corrections.values(), key=lambda item: -len(item["matches"]))
-    return {"transcripts": total, "corrections": ordered}
+    return {"transcripts": total, "corrections": _by_frequency(corrections)}
+
+
+def _spoken_runs(words: Sequence[tuple[str, float, float]]) -> Iterator[tuple[int, list[str]]]:
+    first = 0
+    for index in range(1, len(words) + 1):
+        if index == len(words) or words[index][1] - words[index - 1][2] > PAUSE_S:
+            yield first, [word[0] for word in words[first:index]]
+            first = index
+
+
+def check(library: Library, words: Sequence[tuple[str, float, float]]) -> dict[str, object]:
+    with library.read() as connection:
+        matcher = Matcher(_entries(connection))
+        rejected = _rejected(connection)
+    corrections: dict[tuple[str, str], dict[str, object]] = {}
+    for first, texts in _spoken_runs(words):
+        line = " ".join(texts)
+        edges = [0, *accumulate(len(text) + 1 for text in texts)]
+        free = 0
+        for hit in matcher.find(line, lambda word_id, found: (word_id, found) not in rejected):
+            start = bisect_right(edges, hit.start) - 1
+            end = bisect_right(edges, hit.end - 1)
+            fixed = replace_text(line, [hit], edges[start], edges[end] - 1).split()
+            if start < free or any(len(text) > MAX_WORD_LENGTH for text in fixed):
+                continue
+            free = end
+            _correction(corrections, hit)["matches"].append(
+                {"first": first + start, "count": end - start, "texts": fixed}
+            )
+    return {"corrections": _by_frequency(corrections)}
 
 
 def _valid_hit(text: str, entry: Entry | None, found: str, start: int, end: int) -> Hit | None:

@@ -7,6 +7,7 @@ import {
   activeCueIndex,
   addCue,
   colorCue,
+  correctCues,
   cueEnd,
   cueStart,
   cueText,
@@ -36,9 +37,11 @@ import { presetStyle, styleForFormat } from './style-logic.js';
 import { createStylePanel } from './style-panel.js';
 import { exportProject, isConflict, needsVideo, saveProject, videoUrl } from './subtitles-api.js';
 import { createTimeline } from './timeline.js';
+import { createWordCheck } from './word-check.js';
 
 const CANCELLED_MESSAGE = 'Trabajo cancelado.';
 const ZOOM_STEP = 1.15;
+const LISTEN_MARGIN_S = 1;
 const NO_ROOM_MESSAGE = 'No hay espacio aquí. Mueve o acorta un subtítulo.';
 const UNPLAYABLE_MESSAGE = 'El navegador no puede mostrar este video. Conviértelo a MP4 en Convertir para corregirlo mirándolo.';
 const SAVE_TEXTS = {
@@ -70,6 +73,9 @@ export function createEditorView({ project, fonts, memory, jobId = null, onBack,
     mode: 'idle',
     job: null,
     dragBase: null,
+    stopAt: null,
+    pointerDown: false,
+    checkOnRelease: false,
     unplayable: false
   };
   const history = createHistory();
@@ -99,6 +105,16 @@ export function createEditorView({ project, fonts, memory, jobId = null, onBack,
   const list = el('ol', { class: 'sub-cues', tabindex: -1 });
   const addButton = el('button', { class: 'sub-add', type: 'button', title: 'Añadir un subtítulo en la posición del video' }, icon('sub-add'), 'Añadir');
   const listHead = el('div', { class: 'sub-list-head' }, el('p', { class: 'field-label' }, 'Subtítulos'), countLabel, addButton);
+  const wordCheck = createWordCheck({
+    signal,
+    getCues: () => state.cues,
+    onShow: showMatch,
+    onListen: listenMatch,
+    onChange: matches => {
+      if (state.mode !== 'busy') replaceCues(correctCues(state.cues, matches), 'Palabra corregida');
+    },
+    onEmpty: () => list.focus({ preventScroll: true })
+  });
   let listWidth = 0;
 
   const panel = createStylePanel({ source, fonts, onStyle: changeStyle, onCueColor: changeCueColor, onCueColorOpen: () => video.pause(), onPreset: choosePreset, onWords: changeWords, onFormat: chooseFormat, onZoom: changeZoom });
@@ -125,7 +141,7 @@ export function createEditorView({ project, fonts, memory, jobId = null, onBack,
   const problem = el('p', { class: 'sub-problem', role: 'alert', hidden: true });
   const locateButton = el('button', { class: 'text-button', type: 'button' }, 'Buscar video…');
   const grid = el('div', { class: 'sub-grid' },
-    el('div', { class: 'sub-col-cues' }, listHead, undoBar, list),
+    el('div', { class: 'sub-col-cues' }, listHead, wordCheck.element, undoBar, list),
     el('div', { class: 'sub-col-video' }, stage, videoWarning, transport),
     el('div', { class: 'sub-col-style' }, panel.element));
   const timelineArea = el('div', {}, timeline.element,
@@ -181,7 +197,7 @@ export function createEditorView({ project, fonts, memory, jobId = null, onBack,
     downloadLink.hidden = mode !== 'done';
     element.classList.toggle('is-locked', busy);
     addButton.disabled = busy;
-    [list, undoBar, panel.element, timeline.element].forEach(part => { part.inert = busy; });
+    [list, undoBar, wordCheck.element, panel.element, timeline.element].forEach(part => { part.inert = busy; });
   }
 
   function edited() {
@@ -280,6 +296,7 @@ export function createEditorView({ project, fonts, memory, jobId = null, onBack,
     timeline.setCues(state.cues);
     showPicked();
     refresh();
+    wordCheck.check();
   }
 
   function refreshTimes(index) {
@@ -422,6 +439,7 @@ export function createEditorView({ project, fonts, memory, jobId = null, onBack,
   }
 
   function seekTo(time) {
+    state.stopAt = null;
     const target = Math.min(Math.max(time, 0), duration);
     if (!state.unplayable) video.currentTime = target;
     showTime(target, true);
@@ -433,6 +451,21 @@ export function createEditorView({ project, fonts, memory, jobId = null, onBack,
     state.unseen = false;
     setActive(index, false);
     if (moves && video.paused) seekTo(cueStart(state.cues[index]));
+  }
+
+  function matchWords({ first, count }) {
+    return state.cues.flatMap(cue => cue.words).slice(first, first + count);
+  }
+
+  function showMatch(match) {
+    if (video.paused) seekTo(matchWords(match)[0][1]);
+  }
+
+  function listenMatch(match) {
+    const words = matchWords(match);
+    seekTo(words[0][1] - LISTEN_MARGIN_S);
+    state.stopAt = words.at(-1)[2] + LISTEN_MARGIN_S;
+    video.play().catch(() => { state.stopAt = null; });
   }
 
   function togglePlay() {
@@ -639,6 +672,15 @@ export function createEditorView({ project, fonts, memory, jobId = null, onBack,
     onBack();
   }
 
+  function checkAfterClick() {
+    state.pointerDown = false;
+    if (!state.checkOnRelease) return;
+    state.checkOnRelease = false;
+    setTimeout(() => {
+      if (!signal.aborted) wordCheck.checkIfChanged();
+    }, 0);
+  }
+
   function pickedRow(event) {
     const editing = event.shiftKey && event.target === document.activeElement;
     if (!picksSeveral(event) || editing || event.target.closest('.sub-actions')) return null;
@@ -678,6 +720,8 @@ export function createEditorView({ project, fonts, memory, jobId = null, onBack,
   });
   list.addEventListener('focusout', event => {
     if (!event.target.matches('.sub-text') || !event.target.isConnected) return;
+    if (state.pointerDown) state.checkOnRelease = true;
+    else wordCheck.checkIfChanged();
     const cue = state.cues[Number(event.target.closest('.sub-cue').dataset.index)];
     if (!cue || event.target.value === shownText(cue)) return;
     event.target.value = shownText(cue);
@@ -718,7 +762,11 @@ export function createEditorView({ project, fonts, memory, jobId = null, onBack,
   addButton.addEventListener('click', insertCue);
   undoButton.addEventListener('click', undo);
   element.addEventListener('pointerdown', history.press);
-  for (const type of ['pointerup', 'pointercancel']) window.addEventListener(type, history.release, { signal });
+  element.addEventListener('pointerdown', () => { state.pointerDown = true; });
+  for (const type of ['pointerup', 'pointercancel']) {
+    window.addEventListener(type, history.release, { signal });
+    window.addEventListener(type, checkAfterClick, { signal });
+  }
   window.addEventListener('keydown', useHistory, { signal });
   window.addEventListener('keydown', event => {
     if (event.key === 'Escape' && !panel.isChoosing() && !ignoresKeys()) clearGroup();
@@ -743,7 +791,13 @@ export function createEditorView({ project, fonts, memory, jobId = null, onBack,
     panel.closeCueColor();
     requestAnimationFrame(followPlayback);
   });
-  video.addEventListener('pause', showPlaying);
+  video.addEventListener('pause', () => {
+    state.stopAt = null;
+    showPlaying();
+  });
+  video.addEventListener('timeupdate', () => {
+    if (state.stopAt !== null && video.currentTime >= state.stopAt) video.pause();
+  });
   video.addEventListener('ended', showPlaying);
   video.addEventListener('loadedmetadata', () => {
     if (!video.videoWidth) videoWarning.textContent = UNPLAYABLE_MESSAGE;
@@ -752,6 +806,7 @@ export function createEditorView({ project, fonts, memory, jobId = null, onBack,
     if (signal.aborted) return;
     state.unplayable = true;
     playButton.disabled = true;
+    wordCheck.disableListening();
     videoWarning.textContent = UNPLAYABLE_MESSAGE;
   });
 
@@ -804,6 +859,7 @@ export function createEditorView({ project, fonts, memory, jobId = null, onBack,
       if (jobId) resumeBurn(jobId);
     },
     pause: () => video.pause(),
+    recheck: wordCheck.recheck,
     save: () => autosave.flush(),
     destroy() {
       controller.abort();

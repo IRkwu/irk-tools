@@ -82,6 +82,7 @@ Cada transcripción puede durar hasta 6 horas. Los resultados que no se guardan 
 Transcribe un clip de hasta 30 minutos con Whisper, permite corregir los subtítulos mirando el video y entrega un MP4 con los subtítulos quemados.
 
 - **Editor:** texto, inicio y fin de cada subtítulo, añadir, partir, unir y eliminar. En los tiempos, ↑ y ↓ cambian el dígito del cursor. Ctrl+Z deshace y Ctrl+Y rehace cualquier cambio. Los cortes pueden ser de 1, hasta 3 o hasta 6 palabras. La coma o el punto al final de un subtítulo no se muestran.
+- **Vocabulario:** al abrir un proyecto, el editor propone cambiar las palabras que suenan como las de tu lista. Puedes escuchar el momento, cambiarlas o rechazarlas; Ctrl+Z deshace el cambio.
 - **Formato:** original, vertical (1080 × 1920) u horizontal (1920 × 1080). El video se mueve y se acerca dentro del cuadro, y lo que no cubre se rellena con el mismo video desenfocado.
 - **Estilo:** cuatro estilos rápidos y ajustes de fuente, tamaño, colores, contorno, sombra, caja y posición, con la palabra que se dice resaltada. Cada subtítulo puede tener su propio color de resaltado; Ctrl + clic o Mayús + clic seleccionan varios para cambiarlo a la vez. Un proyecto nuevo empieza con el último estilo usado.
 - **Proyectos:** cada video queda guardado para retomarlo. Si se elige con «Seleccionar archivo» se usa desde su carpeta; si se arrastra o se sube desde otro dispositivo, se guarda una copia. Si el video se movió, «Buscar video…» lo vuelve a enlazar.
@@ -123,7 +124,7 @@ Guarda los nombres y las palabras que Whisper suele escribir mal. La lista se us
 - **Como pista:** se envía a Whisper en cada transcripción nueva, también en Subtitular video. Ayuda, pero no garantiza el resultado. Se envían las palabras más recientes, hasta 600 caracteres.
 - **Para corregir:** busca en las transcripciones guardadas las palabras que suenan igual o parecido y muestra cada frase donde aparecen. Puedes escuchar el momento, aprobar, rechazar o dejar fuera algunas frases. Nada cambia hasta pulsar **Aplicar**.
 
-Si el error suena muy distinto, indica también cómo aparece escrito. Al aplicar cambian el texto, la búsqueda y las descargas; el audio y los tiempos de los segmentos, no. Los cambios aplicados no se pueden deshacer. Los subtítulos ya creados se corrigen en su propio editor.
+Si el error suena muy distinto, indica también cómo aparece escrito. Al aplicar cambian el texto, la búsqueda y las descargas; el audio y los tiempos de los segmentos, no. Los cambios aplicados no se pueden deshacer. Los proyectos de Subtitular video se revisan en su propio editor.
 
 ## Usar desde otro dispositivo de la red local
 

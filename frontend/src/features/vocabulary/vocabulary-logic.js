@@ -1,8 +1,8 @@
 import { clock } from '../../shared/time.js';
+import { REASONS } from '../../shared/vocabulary.js';
 import { plural } from '../library/library-logic.js';
 
 const PLAY_MARGIN_SECONDS = 1;
-const REASONS = { variant: 'Error que agregaste', same: 'Suena igual', similar: 'Suena parecido' };
 export const IDLE_MESSAGE = 'El audio y los tiempos no cambian.';
 
 const correctionKey = item => `${item.word_id}\n${item.found}`;
