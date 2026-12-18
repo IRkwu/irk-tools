@@ -61,9 +61,9 @@ Acelera o ralentiza un video o un audio entre 0,25× y 4× y lo guarda en el mis
 - **Videos:** MP4, M4V, MOV, MKV, WebM o AVI, de hasta 75 GiB. El audio puede conservar el tono, seguir la velocidad (más agudo o más grave) o quitarse.
 - **Audios:** MP3, WAV, M4A, FLAC, OGG, OPUS o AAC, de hasta 5 GiB. El audio puede conservar el tono o seguir la velocidad.
 
-### Transcribir audio
+### Transcribir
 
-Convierte un audio MP3, WAV, M4A, FLAC, OGG, OPUS o AAC en texto con Whisper, de forma local. Los formatos distintos de MP3 se convierten antes a MP3, que es el formato que guarda la biblioteca. El texto aparece a medida que avanza el proceso, y la transcripción se puede cancelar en cualquier momento.
+Convierte un audio MP3, WAV, M4A, FLAC, OGG, OPUS o AAC, o el audio de un video MP4, M4V, MOV, MKV, WebM o AVI, en texto con Whisper, de forma local. Todo lo que no es MP3 (incluidos los videos) se convierte antes a MP3, que es el formato que guarda la biblioteca. El texto aparece a medida que avanza el proceso, y la transcripción se puede cancelar en cualquier momento.
 
 - **Modelos:** Small es el equilibrado y viene por defecto, Base es más rápido y menos preciso, y Turbo es más preciso pero usa más memoria de GPU.
 - **Idioma:** español, inglés, portugués o detección automática.
@@ -71,6 +71,7 @@ Convierte un audio MP3, WAV, M4A, FLAC, OGG, OPUS o AAC en texto con Whisper, de
 - **GPU y CPU:** usa la GPU y, si falla o se queda sin memoria, ofrece continuar con CPU.
 - **Revisión:** permite escuchar el audio, saltar a cualquier segmento, buscar en el texto y mostrar u ocultar los tiempos.
 - **Resultado:** el texto se puede copiar, descargar como TXT o SRT, o guardar en un catálogo.
+- **Límites:** audios hasta 5 GiB y videos hasta 75 GiB.
 
 Cada transcripción puede durar hasta 6 horas. Los resultados que no se guardan en un catálogo son temporales.
 

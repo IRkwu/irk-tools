@@ -20,11 +20,13 @@ from ...core.jobs import (
 )
 from ...shared.ffmpeg import (
     CONVERT_AUDIO_DEMUXERS,
+    CONVERT_VIDEO_DEMUXERS,
+    NoAudioTrackError,
     _creation_options,
     _find_executable,
     _ignore_progress,
     _run_output,
-    validate_convert_audio_source,
+    validate_audio_or_video_source,
 )
 from .schemas import TranscribeOptions
 
@@ -171,13 +173,16 @@ def _write_outputs(
     )
 
 
-TRANSCRIBE_SUFFIXES = set(CONVERT_AUDIO_DEMUXERS)
+TRANSCRIBE_SUFFIXES = set(CONVERT_AUDIO_DEMUXERS) | set(CONVERT_VIDEO_DEMUXERS)
+TRANSCRIBE_EXTENSION_ERROR = "Usa un audio MP3, WAV, M4A, FLAC, OGG, OPUS o AAC, o un video MP4, MOV, MKV, WebM o AVI."
 
 
 def _convert_to_mp3(
     source_path: Path, demuxer: str, display_name: str, output_dir: Path, limits: Settings, duration: float
 ) -> Path:
     output = output_dir / "audio.mp3"
+    is_video = Path(display_name).suffix.casefold() in CONVERT_VIDEO_DEMUXERS
+    timeout = limits.video_process_timeout_seconds if is_video else limits.process_timeout_seconds
     args = [
         "-nostdin",
         "-y",
@@ -201,7 +206,7 @@ def _convert_to_mp3(
     _run_output(
         _find_executable("ffmpeg"),
         args,
-        limits.process_timeout_seconds,
+        timeout,
         "convertir a MP3 el audio de",
         display_name,
         output,
@@ -227,15 +232,15 @@ def transcribe_audio(
     command = launcher_command()
     ffprobe = _find_executable("ffprobe")
     try:
-        source_path, display_name, _metadata, probed_duration, demuxer = validate_convert_audio_source(
-            source, original_filename, limits, ffprobe, limits.max_audio_bytes
+        source_path, display_name, _metadata, probed_duration, demuxer = validate_audio_or_video_source(
+            source, original_filename, limits, ffprobe
         )
-    except MissingExecutableError:
+    except (MissingExecutableError, NoAudioTrackError):
         raise
     except ProcessingError as exc:
         raise CodedProcessingError(ERROR_MESSAGES["audio_invalid"], "audio_invalid") from exc
     if Path(str(original_filename).replace("\\", "/")).suffix.casefold() not in TRANSCRIBE_SUFFIXES:
-        raise ProcessingError("Usa un archivo MP3, WAV, M4A, FLAC, OGG, OPUS o AAC.")
+        raise ProcessingError(TRANSCRIBE_EXTENSION_ERROR)
 
     output_dir = Path(destination).resolve()
     output_dir.mkdir(parents=True, exist_ok=True)

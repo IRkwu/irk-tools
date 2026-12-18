@@ -14,6 +14,7 @@ const WORD_RENDER_MARGIN = '400px 0px';
 export function createTranscribeTool({ form, requestRender, fetchSegments, fetchHardware, cancelJob, showError, jobProgress, onDuration }) {
   const byId = id => document.getElementById(id);
   const audio = byId('transcribe-audio');
+  const previewWarning = byId('transcribe-preview-warning');
   const playButton = byId('transcribe-play');
   const playIcon = byId('transcribe-play-icon');
   const clockLabel = byId('transcribe-clock');
@@ -345,6 +346,9 @@ export function createTranscribeTool({ form, requestRender, fetchSegments, fetch
     wave.setDuration(Number(audio.duration));
     onDuration(Number(audio.duration));
   });
+  audio.addEventListener('error', () => {
+    if (audio.getAttribute('src')) previewWarning.classList.remove('is-hidden');
+  });
   list.addEventListener('click', event => {
     const target = event.target.closest('[data-seek]');
     if (!target || window.getSelection().toString()) return;
@@ -384,6 +388,7 @@ export function createTranscribeTool({ form, requestRender, fetchSegments, fetch
       loadWave(entry);
     },
     setAudio(url, entry) {
+      previewWarning.classList.add('is-hidden');
       sourceName = entry?.file.name ?? '';
       wave.setDuration(0);
       loadWave(entry);
@@ -397,6 +402,7 @@ export function createTranscribeTool({ form, requestRender, fetchSegments, fetch
       renderSection();
     },
     reset() {
+      previewWarning.classList.add('is-hidden');
       clearRun();
       stopLoop();
       run.phase = 'idle';

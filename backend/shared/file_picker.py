@@ -36,6 +36,11 @@ _AUDIO_DIALOG = (
     "Audio MP3, WAV, M4A, FLAC, OGG, OPUS o AAC",
     ("*.mp3", "*.wav", "*.m4a", "*.flac", "*.ogg", "*.opus", "*.aac"),
 )
+_AUDIO_OR_VIDEO_DIALOG = (
+    "Seleccionar audio o video",
+    "Audio o video",
+    _AUDIO_DIALOG[2] + _VIDEO_DIALOG[2],
+)
 _PICKER_DIALOGS = {
     "audio": _VIDEO_DIALOG,
     "trim": _VIDEO_DIALOG,
@@ -43,7 +48,7 @@ _PICKER_DIALOGS = {
     "speed": _VIDEO_DIALOG,
     "speed_audio": _AUDIO_DIALOG,
     "trim_audio": _AUDIO_DIALOG,
-    "transcribe": _AUDIO_DIALOG,
+    "transcribe": _AUDIO_OR_VIDEO_DIALOG,
     "convert_video": _VIDEO_DIALOG,
     "subtitles": _VIDEO_DIALOG,
 }

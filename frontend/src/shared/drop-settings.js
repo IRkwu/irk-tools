@@ -5,6 +5,7 @@ export const DROP_OFF_NOTE = 'Arrastrar está desactivado en Ajustes.';
 const KEYS = { dropEnabled: 'tools-drop-enabled', heavyWarning: 'tools-heavy-warning' };
 const MEDIA_TOOLS = new Set(['audio', 'trim', 'compress', 'speed', 'speed_audio', 'trim_audio', 'transcribe', 'convert_video', 'subtitles']);
 const AUDIO_TOOLS = new Set(['trim_audio', 'transcribe', 'speed_audio']);
+const AUDIO_EXTENSIONS = new Set(['mp3', 'wav', 'm4a', 'flac', 'ogg', 'opus', 'aac']);
 
 function readFlag(storage, key) {
   try {
@@ -26,7 +27,10 @@ export function writeDropSettings(storage, settings) {
   }
 }
 
-export function fileKind(tool) {
+export function fileKind(tool, name) {
+  if (tool === 'transcribe' && name !== undefined) {
+    return AUDIO_EXTENSIONS.has(String(name).split('.').pop().toLowerCase()) ? 'audio' : 'video';
+  }
   return AUDIO_TOOLS.has(tool) ? 'audio' : 'video';
 }
 
