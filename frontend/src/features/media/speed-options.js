@@ -60,6 +60,8 @@ export function speedProblem(speed) {
   return null;
 }
 
+export const isSpeedText = text => speedProblem(parseSpeed(text))?.tone !== 'error';
+
 export function hasAudio(info) {
   return info?.audio_codec !== null;
 }

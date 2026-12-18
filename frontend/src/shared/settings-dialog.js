@@ -1,5 +1,6 @@
 import { REMOTE_FILES_NOTE, readDropSettings, settingsDetails, writeDropSettings } from './drop-settings.js';
 import { createOptionPicker } from './option-picker.js';
+import { REMEMBER_DETAILS, readRememberOptions, writeRememberOptions } from './remembered-options.js';
 
 export function infoPlacement(box, viewportWidth, viewportHeight) {
   const width = Math.min(320, viewportWidth - 32);
@@ -86,6 +87,18 @@ export function createSettingsDialog({ dialog, openButton, storage, onChange, th
   openButton.addEventListener('click', () => dialog.showModal());
   bindAppearance(dialog, theme);
   bindInfo(dialog);
+  const rememberSwitch = dialog.querySelector('#remember-switch');
+  const rememberDetail = dialog.querySelector('#remember-detail');
+  function renderRemember() {
+    const enabled = readRememberOptions(storage);
+    rememberSwitch.checked = enabled;
+    rememberDetail.textContent = enabled ? REMEMBER_DETAILS.on : REMEMBER_DETAILS.off;
+  }
+  rememberSwitch.addEventListener('change', () => {
+    writeRememberOptions(storage, rememberSwitch.checked);
+    renderRemember();
+  });
+  renderRemember();
   const remoteNote = dialog.querySelector('#remote-files-note');
   remoteNote.textContent = REMOTE_FILES_NOTE;
   remoteNote.hidden = !remote;

@@ -4,6 +4,7 @@ import { DROP_BLOCKED_MESSAGE, DROP_OFF_NOTE, dropDecision, fileKind } from './s
 import { createSettingsDialog } from './shared/settings-dialog.js';
 import { createHeavyFileDialog } from './shared/heavy-file-dialog.js';
 import { changesToolOptions, isControlDisabled } from './shared/form-controls.js';
+import { captureField, readSavedOptions, restoreOptions, saveOptions } from './shared/remembered-options.js';
 import { collectImageOptions, formatBytes, updateImageOptionVisibility, validateImageFiles } from './features/images/images.js';
 import { collectAudioOptions, collectTrimOptions, MAX_MEDIA_BYTES, MAX_VIDEO_BYTES } from './features/media/media.js';
 import { createTrimEditor } from './features/media/trim-editor.js';
@@ -13,7 +14,7 @@ import { createAudioControls } from './features/media/audio-controls.js';
 import { createCompressControls } from './features/media/compress-controls.js';
 import { collectCompressOptions } from './features/media/compress-options.js';
 import { createSpeedControls } from './features/media/speed-controls.js';
-import { AUDIO_EXTENSION_MESSAGE, audioExtension, audioFormatLabel, collectSpeedAudioOptions, collectSpeedOptions, estimateTrimAudioBytes } from './features/media/speed-options.js';
+import { AUDIO_EXTENSION_MESSAGE, audioExtension, audioFormatLabel, collectSpeedAudioOptions, collectSpeedOptions, estimateTrimAudioBytes, isSpeedText } from './features/media/speed-options.js';
 import { videoFormatName } from './features/media/video-output.js';
 import { SPEED_KIND_TOOLS, SPEED_TOOLS, readSpeedKind, speedKindOfTool, writeSpeedKind } from './features/media/speed-kind.js';
 import { TRIM_KIND_TOOLS, TRIM_TOOLS, readTrimKind, trimKindOfTool, writeTrimKind } from './features/media/trim-kind.js';
@@ -285,6 +286,7 @@ const subtitlesView = createSubtitlesView({
   menu: document.querySelector('#subtitles-menu'),
   remote: remoteClient,
   storage: sessionStorage,
+  optionsStorage: localStore,
   models: TRANSCRIBE_MODELS,
   formatBytes,
   validateVideo: file => validateVideoFile(file, MAX_VIDEO_BYTES),
@@ -1364,13 +1366,21 @@ document.addEventListener('click', event => {
   if (clear) clearFiles(clear.dataset.clear);
 });
 
+function rememberField(form, tool, name) {
+  const field = captureField(form, tool, name);
+  if ('speed' in field && !isSpeedText(field.speed)) return;
+  saveOptions(localStore, tool, { ...readSavedOptions(localStore, tool), ...field });
+}
+
 forms.forEach((form, tool) => {
   form.addEventListener('submit', event => {
     event.preventDefault();
     processTool(tool);
   });
   const onOptionEvent = event => {
-    if (changesToolOptions(event.target)) syncOptionChange(tool);
+    if (!changesToolOptions(event.target)) return;
+    syncOptionChange(tool);
+    rememberField(form, tool, event.target.name);
   };
   form.addEventListener('input', onOptionEvent);
   form.addEventListener('change', onOptionEvent);
@@ -1445,6 +1455,8 @@ function bindPlayerPreview(tool) {
 }
 
 playerPreviews.forEach((_preview, tool) => bindPlayerPreview(tool));
+
+forms.forEach((form, tool) => restoreOptions(form, tool, readSavedOptions(localStore, tool)));
 
 window.addEventListener('pagehide', event => {
   if (state.activeJob) {

@@ -15,10 +15,10 @@ const LANGUAGES = [['es', 'Español'], ['auto', 'Detectar idioma'], ['en', 'Ingl
 
 const stem = name => name.replace(/\.[^.]+$/, '');
 
-export function createPrepareView({ source, models, formatBytes, memory, jobId = null, onChange, onCreated }) {
+export function createPrepareView({ source, models, formatBytes, memory, jobId = null, saved = {}, onOptions = () => {}, onChange, onCreated }) {
   const controller = new AbortController();
   const { signal } = controller;
-  let words = 3;
+  let words = WORD_OPTIONS.some(option => option.value === saved.words) ? saved.words : 3;
   let device = 'gpu';
   let job = null;
   let busy = false;
@@ -34,7 +34,7 @@ export function createPrepareView({ source, models, formatBytes, memory, jobId =
   const videoNote = el('p', { class: 'field-hint preview-warning', role: 'status' });
 
   const picker = el('div', { class: 'model-picker' },
-    el('input', { type: 'hidden', name: 'model', value: 'small' }),
+    el('input', { type: 'hidden', name: 'model', value: models.some(model => model.id === saved.model) ? saved.model : 'small' }),
     el('button', { class: 'model-picker-button', type: 'button', 'aria-haspopup': 'listbox', 'aria-expanded': 'false' }),
     el('ul', { class: 'model-picker-list', role: 'listbox', tabindex: -1, 'aria-label': 'Modelo', hidden: true }));
   const modelPicker = createOptionPicker({
@@ -43,10 +43,14 @@ export function createPrepareView({ source, models, formatBytes, memory, jobId =
     inputName: 'model',
     idPrefix: 'subtitles-model',
     meters: [{ key: 'speed', label: 'Velocidad' }, { key: 'accuracy', label: 'Precisión' }],
-    label: 'Modelo'
+    label: 'Modelo',
+    onChange: () => rememberOptions()
   });
   const language = el('select', { 'aria-label': 'Idioma' }, LANGUAGES.map(([value, label]) => el('option', { value }, label)));
-  const segments = createSegments({ name: 'subtitle_first_words', label: 'Palabras por subtítulo', options: WORD_OPTIONS, value: words, onChange: value => { words = value; } });
+  if (LANGUAGES.some(([value]) => value === saved.language)) language.value = saved.language;
+  const segments = createSegments({ name: 'subtitle_first_words', label: 'Palabras por subtítulo', options: WORD_OPTIONS, value: words, onChange: value => { words = value; rememberOptions(); } });
+  const rememberOptions = () => onOptions({ model: modelPicker.current().id, language: language.value, words });
+  language.addEventListener('change', rememberOptions);
   const options = el('div', { class: 'sub-prep' },
     el('div', {}, el('p', { class: 'field-label' }, 'Modelo'), picker),
     el('div', {}, el('p', { class: 'field-label' }, 'Idioma'), language),
