@@ -234,6 +234,29 @@ def validate_convert_audio_source(
     return source_path, display_name, metadata, duration, demuxer
 
 
+NO_AUDIO_TRACK_MESSAGE = "El video no tiene audio."
+
+
+class NoAudioTrackError(ProcessingError):
+    pass
+
+
+def validate_audio_or_video_source(
+    source: str | Path,
+    original_filename: str | Path,
+    settings: Settings,
+    ffprobe: str,
+) -> tuple[Path, str, dict[str, Any], float, str]:
+    if _source_suffix(original_filename) in CONVERT_VIDEO_DEMUXERS:
+        validated = _validate_video_source(source, original_filename, settings, ffprobe)
+        if not _has_stream(validated[2], "audio"):
+            raise NoAudioTrackError(NO_AUDIO_TRACK_MESSAGE)
+        return validated
+    return validate_convert_audio_source(
+        source, original_filename, settings, ffprobe, settings.max_audio_bytes
+    )
+
+
 def validate_convert_video_source(
     source: str | Path,
     original_filename: str | Path,

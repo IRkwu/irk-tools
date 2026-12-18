@@ -7,7 +7,7 @@ export const REMOTE_HINTS = {
   speed: VIDEO_HINT,
   speed_audio: 'MP3, WAV, M4A, FLAC, OGG, OPUS o AAC · Hasta 5 GiB · Se sube por la red.',
   trim_audio: 'MP3, WAV, M4A, FLAC, OGG, OPUS o AAC · Hasta 5 GiB · Se sube por la red.',
-  transcribe: 'MP3, WAV, M4A, FLAC, OGG, OPUS o AAC · Hasta 5 GiB · Se sube por la red.',
+  transcribe: 'Audios hasta 5 GiB · Videos hasta 75 GiB · Se sube por la red.',
   convert_video: 'MP4, MOV, MKV, WebM o AVI · Hasta 75 GiB · Se sube por la red: un video grande puede tardar.'
 };
 

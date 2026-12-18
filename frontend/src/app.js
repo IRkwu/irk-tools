@@ -27,6 +27,7 @@ import { forgetJob, recalledJobId, rememberJob, resumableJob } from './shared/jo
 import { createLibrarySave } from './features/library/library-save.js';
 import { createLibraryView } from './features/library/library-view.js';
 import { createImagesTool } from './features/images/images-tool.js';
+import { validateTranscribeFile } from './features/transcribe/transcribe-file.js';
 import { createTranscribeTool } from './features/transcribe/transcribe-tool.js';
 import { collectTranscribeOptions, TRANSCRIBE_MODELS } from './features/transcribe/transcription.js';
 import { createSubtitlesView } from './features/subtitles/subtitles-view.js';
@@ -116,10 +117,10 @@ const TOOL_INFO = {
     format: (_options, files) => files?.[0] ? (audioExtension(files[0].file.name) ?? 'audio').toUpperCase() : 'Audio'
   },
   transcribe: {
-    label: 'Transcribir audio',
-    heading: 'Transcribir audio',
-    intro: 'Convierte un audio en texto con Whisper, sin salir de este equipo.',
-    action: 'Transcribir audio',
+    label: 'Transcribir',
+    heading: 'Transcribir',
+    intro: 'Convierte un audio o un video en texto con Whisper, sin salir de este equipo.',
+    action: 'Transcribir',
     format: () => 'TXT'
   }
 };
@@ -773,7 +774,7 @@ function render() {
   if (active) {
     const label = TOOL_INFO[active.tool].label;
     globalStatus.textContent = active.tool === 'transcribe'
-      ? 'Procesando Transcribir audio. Si cierras o recargas esta página, la transcripción se cancelará.'
+      ? 'Transcribiendo. Si cierras o recargas esta página, la transcripción se cancelará.'
       : active.id
         ? `Procesando ${label}. Si recargas esta página, el trabajo continuará y podrás retomarlo.`
         : `Procesando ${label}. Si recargas esta página ahora, se cancelará la subida.`;
@@ -832,7 +833,8 @@ function showVocabulary() {
 }
 
 function validateMediaFile(tool, file) {
-  if (tool === 'speed_audio' || tool === 'trim_audio' || tool === 'transcribe') {
+  if (tool === 'transcribe') return validateTranscribeFile(file);
+  if (tool === 'speed_audio' || tool === 'trim_audio') {
     if (!audioExtension(file.name)) return AUDIO_EXTENSION_MESSAGE;
     return file.size > MAX_MEDIA_BYTES ? 'El archivo supera el límite de 5 GiB.' : '';
   }
@@ -888,7 +890,7 @@ function addFiles(tool, fileList) {
   } else {
     const file = files.at(-1);
     const error = validateMediaFile(tool, file);
-    if (files.length > 1) errors.push(tool === 'trim_audio' || tool === 'transcribe' || tool === 'speed_audio' ? 'Selecciona un solo archivo de audio.' : 'Selecciona un solo video.');
+    if (files.length > 1) errors.push(tool === 'transcribe' ? 'Selecciona un solo archivo.' : tool === 'trim_audio' || tool === 'speed_audio' ? 'Selecciona un solo archivo de audio.' : 'Selecciona un solo video.');
     if (!error && files.length === 1) accepted = [file];
     else if (error) errors.push(error);
     if (accepted.length) {
@@ -1317,8 +1319,8 @@ function flashBlocked(tool) {
 async function dropChoice(tool, files) {
   const decision = dropDecision(tool, files, dropSettings.current());
   if (decision !== 'warn') return decision;
-  const largest = files.reduce((max, item) => Math.max(max, item.size), 0);
-  const { choice, dontAsk } = await heavyFileDialog.ask({ kind: fileKind(tool), sizeLabel: formatBytes(largest), remote: remoteClient });
+  const largest = files.reduce((max, item) => item.size > max.size ? item : max, files[0]);
+  const { choice, dontAsk } = await heavyFileDialog.ask({ kind: fileKind(tool, largest.name), sizeLabel: formatBytes(largest.size), remote: remoteClient });
   if (dontAsk) dropSettings.disableHeavyWarning();
   return choice === 'continue' ? 'accept' : choice;
 }

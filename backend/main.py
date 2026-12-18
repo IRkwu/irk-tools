@@ -70,6 +70,7 @@ from .shared.ffmpeg import (
     CONVERT_VIDEO_DEMUXERS,
     _find_executable,
     probe_media,
+    validate_audio_or_video_source,
     validate_convert_audio_source,
 )
 from .shared.hardware import detect_hardware
@@ -94,6 +95,7 @@ from .shared.file_picker import (
 from .core.runtime import exclusive_lock, runtime_lock_path
 from .tools.transcribe.service import (
     MISSING_WHISPER_MESSAGE,
+    TRANSCRIBE_EXTENSION_ERROR,
     transcribe_audio,
     whisper_available,
 )
@@ -106,7 +108,7 @@ _CONTENT_LENGTH_RE = re.compile(r"[0-9]+", re.ASCII)
 _IMAGE_EXTENSIONS = {".png", ".jpg", ".jpeg", ".webp"}
 _VIDEO_EXTENSIONS = set(CONVERT_VIDEO_DEMUXERS)
 _CONVERT_AUDIO_EXTENSIONS = set(CONVERT_AUDIO_DEMUXERS)
-_TRANSCRIBE_EXTENSIONS = _CONVERT_AUDIO_EXTENSIONS
+_TRANSCRIBE_EXTENSIONS = _CONVERT_AUDIO_EXTENSIONS | _VIDEO_EXTENSIONS
 _CONVERT_VIDEO_EXTENSIONS = set(CONVERT_VIDEO_DEMUXERS)
 _CONVERT_AUDIO_EXTENSION_ERROR = "Usa archivos MP3, M4A, WAV, FLAC, OGG, OPUS o AAC."
 _CONVERT_VIDEO_EXTENSION_ERROR = "Usa un video MP4, MOV, MKV, WebM o AVI."
@@ -129,7 +131,7 @@ _LOCAL_EXTENSION_ERRORS = {
     "speed": _CONVERT_VIDEO_EXTENSION_ERROR,
     "speed_audio": _SPEED_AUDIO_EXTENSION_ERROR,
     "trim_audio": _SPEED_AUDIO_EXTENSION_ERROR,
-    "transcribe": _SPEED_AUDIO_EXTENSION_ERROR,
+    "transcribe": TRANSCRIBE_EXTENSION_ERROR,
     "convert_video": _CONVERT_VIDEO_EXTENSION_ERROR,
     "subtitles": _CONVERT_VIDEO_EXTENSION_ERROR,
 }
@@ -195,6 +197,10 @@ def _extension(filename: str | None) -> str:
     return Path(basename).suffix.casefold()
 
 
+def _transcribe_limit(filename: str | None, limits: Settings) -> int:
+    return limits.max_video_bytes if _extension(filename) in _VIDEO_EXTENSIONS else limits.max_audio_bytes
+
+
 async def _ensure_client_connected(request: Request) -> None:
     if await request.is_disconnected():
         raise HTTPException(status_code=499, detail="La carga se canceló.")
@@ -222,7 +228,7 @@ def _validate_uploads(tool: str, files: list[UploadFile], settings: Settings) ->
         if len(files) != 1:
             raise HTTPException(
                 status_code=422,
-                detail="Selecciona un solo archivo de audio.",
+                detail="Selecciona un solo archivo.",
             )
         allowed_extensions = _TRANSCRIBE_EXTENSIONS
     elif tool == "speed_audio":
@@ -252,7 +258,9 @@ def _validate_uploads(tool: str, files: list[UploadFile], settings: Settings) ->
         if _extension(upload.filename) not in allowed_extensions:
             if tool == "images":
                 detail = "Usa archivos PNG, JPEG o WebP."
-            elif tool in ("speed_audio", "trim_audio", "transcribe"):
+            elif tool == "transcribe":
+                detail = TRANSCRIBE_EXTENSION_ERROR
+            elif tool in ("speed_audio", "trim_audio"):
                 detail = _SPEED_AUDIO_EXTENSION_ERROR
             elif tool == "convert_audio":
                 detail = _CONVERT_AUDIO_EXTENSION_ERROR
@@ -606,8 +614,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 if tool == "images"
                 else limits.max_convert_audio_bytes
                 if tool == "convert_audio"
+                else _transcribe_limit(files[0].filename, limits)
+                if tool == "transcribe"
                 else limits.max_audio_bytes
-                if tool in {"trim_audio", "transcribe", "speed_audio"}
+                if tool in {"trim_audio", "speed_audio"}
                 else limits.max_video_bytes
             )
             batch_limit = (
@@ -615,8 +625,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 if tool == "images"
                 else limits.max_convert_audio_batch_bytes
                 if tool == "convert_audio"
+                else _transcribe_limit(files[0].filename, limits)
+                if tool == "transcribe"
                 else limits.max_audio_bytes
-                if tool in {"trim_audio", "transcribe", "speed_audio"}
+                if tool in {"trim_audio", "speed_audio"}
                 else limits.max_video_bytes
             )
             total_bytes = 0
@@ -787,8 +799,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         except OSError as exc:
             raise HTTPException(status_code=422, detail="No se pudo leer el archivo.") from exc
         size_limit = (
-            limits.max_audio_bytes
-            if payload.tool in {"trim_audio", "transcribe", "speed_audio"}
+            _transcribe_limit(selected.name, limits)
+            if payload.tool == "transcribe"
+            else limits.max_audio_bytes
+            if payload.tool in {"trim_audio", "speed_audio"}
             else limits.max_video_bytes
         )
         if size > size_limit:
@@ -852,9 +866,14 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         def build() -> list[float]:
             ffprobe = _find_executable("ffprobe")
             ffmpeg = _find_executable("ffmpeg")
-            source_path, _name, _metadata, duration, demuxer = validate_convert_audio_source(
-                source, source.name, limits, ffprobe, limits.max_audio_bytes
-            )
+            if tool == "transcribe":
+                source_path, _name, _metadata, duration, demuxer = validate_audio_or_video_source(
+                    source, source.name, limits, ffprobe
+                )
+            else:
+                source_path, _name, _metadata, duration, demuxer = validate_convert_audio_source(
+                    source, source.name, limits, ffprobe, limits.max_audio_bytes
+                )
             return runner.peaks(
                 ffmpeg,
                 source_path,
@@ -964,8 +983,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         if extension not in _LOCAL_EXTENSIONS[payload.tool]:
             raise HTTPException(status_code=422, detail=_LOCAL_EXTENSION_ERRORS[payload.tool])
         size_limit = (
-            limits.max_audio_bytes
-            if payload.tool in {"trim_audio", "transcribe", "speed_audio"}
+            _transcribe_limit(payload.name, limits)
+            if payload.tool == "transcribe"
+            else limits.max_audio_bytes
+            if payload.tool in {"trim_audio", "speed_audio"}
             else limits.max_video_bytes
         )
         if payload.size > size_limit:

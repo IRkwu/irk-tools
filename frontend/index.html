@@ -33,7 +33,7 @@
           <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20a8 8 0 1 1 8-8"/><path d="m12 12 4-4"/><path d="M17 16h5M19.5 13.5 22 16l-2.5 2.5"/></svg>Cambiar velocidad
         </button>
         <button class="nav-button" type="button" data-tool="transcribe" aria-current="false">
-          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a3 3 0 0 0-3 3v5a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3Z"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3M9 21h6"/></svg>Transcribir audio
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a3 3 0 0 0-3 3v5a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3Z"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3M9 21h6"/></svg>Transcribir
         </button>
         <button class="nav-button" type="button" data-subtitles-nav>
           <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="5" width="20" height="14" rx="2"/><path d="M6 15h5M13 15h5M6 11h3M11 11h7"/></svg>Subtitular video
@@ -743,17 +743,17 @@
             <form class="tool-form is-hidden" data-tool-form="transcribe" novalidate>
               <div class="workflow">
                 <div class="workflow-column">
-                  <h2 class="step-heading"><span class="step-number">1</span><span>Selecciona un audio</span></h2>
+                  <h2 class="step-heading"><span class="step-number">1</span><span>Selecciona un audio o un video</span></h2>
                   <div class="drop-area compact-drop trim-drop transcribe-drop" data-drop-zone="transcribe">
                     <div class="trim-empty">
                       <span class="upload-icon" aria-hidden="true"><svg class="icon" viewBox="0 0 24 24"><path d="M12 16V4m-5 5 5-5 5 5M4 16v4h16v-4"/></svg></span>
-                      <strong data-drop-title data-off-text="Selecciona un archivo de audio">Arrastra un audio aquí</strong><p>MP3, WAV, M4A, FLAC, OGG, OPUS o AAC · Un archivo por transcripción</p>
+                      <strong data-drop-title data-off-text="Selecciona un archivo de audio o video">Arrastra un audio o un video aquí</strong><p>MP3, WAV, M4A, FLAC, OGG, OPUS, AAC, MP4, MOV, MKV, WebM o AVI · Un archivo por transcripción</p>
                       <p class="drop-off-note" data-drop-off-note hidden></p>
                       <button class="choose-button" type="button" data-choose="transcribe">Seleccionar archivo</button>
                     </div>
-                    <input class="visually-hidden file-input" id="transcribe-file" type="file" accept=".mp3,.wav,.m4a,.flac,.ogg,.opus,.aac,audio/*" tabindex="-1" aria-label="Seleccionar un audio para transcribir" aria-describedby="transcribe-file-hint transcribe-error">
+                    <input class="visually-hidden file-input" id="transcribe-file" type="file" accept=".mp3,.wav,.m4a,.flac,.ogg,.opus,.aac,.mp4,.m4v,.mov,.mkv,.webm,.avi,audio/*,video/*" tabindex="-1" aria-label="Seleccionar un audio o un video para transcribir" aria-describedby="transcribe-file-hint transcribe-error">
                     <div class="trim-file-row">
-                      <ul class="file-list single-file-list" id="transcribe-list" aria-label="Audio seleccionado"></ul>
+                      <ul class="file-list single-file-list" id="transcribe-list" aria-label="Archivo seleccionado"></ul>
                       <button class="text-button trim-replace" type="button" data-choose="transcribe">Cambiar</button>
                     </div>
                     <div class="transcribe-player" data-media-player>
@@ -766,15 +766,16 @@
                         <input class="trim-volume" data-transcript-control data-trim-volume type="range" min="0" max="100" value="80" aria-label="Volumen">
                       </div>
                       <div class="trim-timeline">
-                        <div class="trim-track is-seek" id="transcribe-wave" role="slider" tabindex="0" aria-label="Posición del audio" aria-valuemin="0" aria-valuemax="0" aria-valuenow="0">
+                        <div class="trim-track is-seek" id="transcribe-wave" role="slider" tabindex="0" aria-label="Posición" aria-valuemin="0" aria-valuemax="0" aria-valuenow="0">
                           <canvas aria-hidden="true"></canvas>
                           <div class="trim-playhead" data-wave-playhead></div>
                         </div>
                         <div class="trim-ruler" id="transcribe-ruler" aria-hidden="true" hidden></div>
                       </div>
                     </div>
+                    <p class="field-hint preview-warning is-hidden" id="transcribe-preview-warning" role="status">La vista previa no está disponible para este formato. La transcripción funciona igual.</p>
                   </div>
-                  <p class="field-hint" id="transcribe-file-hint">MP3, WAV, M4A, FLAC, OGG, OPUS o AAC · Hasta 5 GiB por archivo.</p>
+                  <p class="field-hint" id="transcribe-file-hint">Audios MP3, WAV, M4A, FLAC, OGG, OPUS o AAC hasta 5 GiB · Videos MP4, MOV, MKV, WebM o AVI hasta 75 GiB.</p>
                 </div>
                 <div class="workflow-column options-column">
                   <h2 class="step-heading"><span class="step-number">2</span><span>Configura la transcripción</span></h2>
@@ -807,7 +808,7 @@
                 <div class="transcript" id="transcribe-text" tabindex="0" aria-label="Transcripción"></div>
                 <p class="processing-line" id="transcribe-pending">Transcribiendo el siguiente fragmento…</p>
               </section>
-              <div class="form-bottom"><span>El archivo original se mantiene intacto.</span><p class="form-feedback" id="transcribe-error" role="status" aria-live="polite"></p><div class="form-actions"><button class="secondary-button" id="transcribe-use-cpu" type="button" hidden>Usar CPU</button><button class="secondary-button" id="transcribe-cancel" type="button" hidden>Cancelar</button><button class="primary-button" type="submit" disabled>Transcribir audio</button></div></div>
+              <div class="form-bottom"><span>El archivo original se mantiene intacto.</span><p class="form-feedback" id="transcribe-error" role="status" aria-live="polite"></p><div class="form-actions"><button class="secondary-button" id="transcribe-use-cpu" type="button" hidden>Usar CPU</button><button class="secondary-button" id="transcribe-cancel" type="button" hidden>Cancelar</button><button class="primary-button" type="submit" disabled>Transcribir</button></div></div>
             </form>
           </div>
         </section>

@@ -316,7 +316,7 @@ export function createLibraryView({ root, audio, dialog, menu, iconPopover }) {
       return el('div', { class: 'doc-list', 'data-reorder-list': 'doc' }, state.docs.map(docRow));
     }
     if (state.query.trim()) return el('div', { class: 'doc-list' }, el('p', { class: 'doc-meta' }, 'No hay coincidencias.'));
-    return el('div', { class: 'doc-list' }, el('div', { class: 'empty-note' }, el('strong', {}, 'Catálogo vacío'), 'Guarda aquí una transcripción desde Transcribir audio.'));
+    return el('div', { class: 'doc-list' }, el('div', { class: 'empty-note' }, el('strong', {}, 'Catálogo vacío'), 'Guarda aquí una transcripción desde Transcribir.'));
   }
 
   function renderDocs() {
