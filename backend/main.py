@@ -151,6 +151,24 @@ _PREVIEW_MEDIA_TYPES = {
     ".avi": "video/x-msvideo",
 }
 _MISSING_SELECTION = "Vuelve a seleccionar el archivo."
+FRONTEND_ROUTES = (
+    "/convertir",
+    "/convertir/imagenes",
+    "/convertir/audios",
+    "/convertir/videos",
+    "/extraer-audio",
+    "/recortar",
+    "/recortar/videos",
+    "/recortar/audios",
+    "/comprimir-video",
+    "/cambiar-velocidad",
+    "/cambiar-velocidad/videos",
+    "/cambiar-velocidad/audios",
+    "/transcribir",
+    "/subtitular-video",
+    "/biblioteca",
+    "/vocabulario",
+)
 
 
 def parse_options(
@@ -1115,6 +1133,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 content={"detail": "La interfaz local todavía no está disponible."},
             )
         return FileResponse(index_path, media_type="text/html")
+
+    for route in FRONTEND_ROUTES:
+        app.add_api_route(route, index, methods=["GET"], include_in_schema=False)
 
     app.mount(
         "/static",
